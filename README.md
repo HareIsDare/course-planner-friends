@@ -1,6 +1,8 @@
 # My Degree Plan
 
-A clearer degree planner for students in the BS in Computer Science and Engineering at Ohio State's Columbus campus. Add your degree audit PDF and it shows what's left, which classes have seats, and when you could graduate.
+A clearer degree planner for computer science, math, physics and engineering majors at Ohio State's Columbus campus. Add your degree audit PDF and it shows what's left, which classes have seats, and when you could graduate.
+
+The BS in Computer Science and Engineering has its rules built in. For other majors, the planner follows what your audit says is left, so check your plan with your advisor.
 
 This is a student project. It isn't run or approved by Ohio State. Check your plan with an advisor before you enroll.
 

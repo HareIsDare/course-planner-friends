@@ -10,6 +10,7 @@ window.REQUIREMENTS = {
   ],
   "degreeHours": 126,
   "fetchSubjects": ["CSE"],
+  "majorSubjects": ["CSE", "MATH", "STAT", "PHYSICS", "ASTRON", "CHEM", "BIOCHEM", "BIOLOGY", "EARTHSC", "PHYSIO", "ENGR", "AEROENG", "AVIATN", "BIOMEDE", "CBE", "CIVILEN", "ECE", "ENVENG", "FABENG", "ISE", "MATSCEN", "MECHENG", "NUCLREN", "WELDENG"],
   "themes": [
     "GEN Theme: Lived Environments",
     "GEN Theme: Origins and Evolution",
@@ -25,6 +26,8 @@ window.REQUIREMENTS = {
     { "id": "ge-history", "category": "GEN Foundation: Historical and Cultural Studies" },
     { "id": "ge-social", "category": "GEN Foundation: Social and Behavioral Sciences" },
     { "id": "ge-diversity", "category": "GEN Foundation: Race, Ethnicity & Gender Diversity" },
+    { "id": "ge-math", "category": "GEN Foundation: Math & Quant Reason (or Data Anyl)" },
+    { "id": "ge-science", "category": "GEN Foundation: Natural Sciences" },
     { "id": "ge-citizen", "category": "GEN Theme: Citizenship for a Diverse & Just World" }
   ],
   "requirements": [
@@ -116,6 +119,15 @@ window.REQUIREMENTS = {
       "options": ["COMM 3513", "LING 3803", "LING 3802", "LING 3801", "LING 2000", "LING 2001", "LING 2051", "COMM 2110", "COMM 2540", "DESIGN 2700", "DESIGN 3104", "ACCAD 3350", "ACCAD 5001", "ACCAD 5002", "ACCAD 5141", "ACCAD 5150", "ACCAD 5301", "ACCTMIS 2000", "ART 2300", "ART 2400", "ART 3000", "ART 3001", "ART 3101", "ART 4201", "BUSMHR 2500", "CONSCI 2910", "ECON 2001", "ECON 2002", "ISE 2040", "ISE 5682", "MATH 2153", "MATH 2415", "MATH 2177", "PHILOS 2500"],
       "note": "Up to 8 hours can come from outside CSE, or you can use more CSE classes. This shows approved classes with few prereqs, not the full list. OSU's audit may not show hours left here, so ask your advisor to confirm you need all 8.",
       "slots": [{ "id": "s-to1", "hours": 3 }, { "id": "s-to2", "hours": 3 }, { "id": "s-to3", "hours": 2 }] }
+  ],
+  "otherMajors": [
+    { "id": "ge-math", "group": "General education", "name": "Math and Data Analysis", "hours": 3, "rank": 27, "kind": "ge", "options": [],
+      "slots": [{ "id": "s-gemath", "hours": 3 }] },
+    { "id": "ge-science", "group": "General education", "name": "Natural Science", "hours": 4, "rank": 27, "kind": "ge", "options": [],
+      "slots": [{ "id": "s-gescience", "hours": 4 }] },
+    { "id": "ge-reflect", "group": "General education", "name": "GE Reflection", "hours": 1, "rank": 40, "minHours": 85, "options": ["GENED 4001"],
+      "note": "Some majors include this in the capstone, so ask your advisor if you need a separate class.",
+      "slots": [{ "id": "s-reflect", "hours": 1 }] }
   ],
   "shared": [
     { "id": "ge-math", "group": "General education", "name": "Math and Data Analysis", "from": "calc1" },

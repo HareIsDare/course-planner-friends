@@ -177,6 +177,128 @@ window.AUDIT_READER = (() => {
   const COURSE = /(?:^|\(through\s+|[,;]\s+)([A-Z][A-Z&]{1,9}) (\d{4}(?:\.\d{1,2})?[A-Z]{0,2}) (.*?) ?\((\d+(?:\.\d+)?) hours?\b/g;
   const FAILED = /^#?K?(E|EN|EU|NP|U|W|I)$/;
 
+  // ---------- Majors other than CSE ----------
+  // Their rules aren't in this planner, so it goes by what the audit itself says is left.
+  const MAJORS = /comput|\bmath|physics|engineering|welding|aviation/i;
+  const GE_OTHER = [...FILLS.slice(0, 8), [/^Math(ematical)? and Quantitative|^Mathematical/i, "ge-math"], [/^Natural Science/i, "ge-science"], [/^GE Reflection/i, "ge-reflect"]];
+  const NOT_CLASSES = /\bCheck\b|Residency|\bGPA\b|Transfer Credit|Total .*Hours|^ORC /i;
+
+  function programOf(rows) {
+    const at = rows.findIndex((r) => r.size < 12.5 && / - [A-Z&]{2,}-[A-Z]{2,}\b/.test(r.main));
+    return at >= 0 && at < 20 ? rows[at].main.split(" - ")[0].trim() : "";
+  }
+
+  // Classes named in a line, like "CSE 3231 or 3241", and ranges, like "CSE 3000-5999".
+  function codesIn(text) {
+    const known = new Set(window.REQUIREMENTS?.majorSubjects ?? []);
+    const subject = (w) => (w && !/^(ORC|AU|SP|SU|GE|GPA|BS|BA|UG|ABET|THE|AND|OR)$/.test(w) && (/^[A-Z&]{2,10}$/.test(w) || known.has(w.toUpperCase())) ? w.toUpperCase() : "");
+    const ranges = [];
+    let rest = text.replace(/\b(except|excluding|not including|without)\b.*$/i, "");
+    rest = rest.replace(/\b([A-Za-z&]{2,10}) (\d)(?:000|xxx)(?:\s*(?:-|to|through)\s*(\d)(?:999|xxx)|[\s-]*(?:level|or (?:higher|above)|and (?:higher|above)|\+)?)(?!\d)/gi, (all, w, from, to) => {
+      const s = subject(w);
+      if (!s) return all;
+      ranges.push({ subject: s, from: Number(`${from}000`), to: Number(`${to ?? (/level/i.test(all) || /xxx/i.test(all) ? from : 5)}999`) });
+      return " ";
+    });
+    const codes = [];
+    let last = "";
+    for (const m of rest.matchAll(/(?:\b([A-Za-z&]{2,10}) )?\b(\d{4}(?:\.\d{1,2})?[A-Z]{0,2})(?![\d.]\d)\b/g)) {
+      last = subject(m[1]) || (m[1] && !/^(or|and|both|take|from)$/i.test(m[1]) ? "" : last);
+      if (last) codes.push(`${last} ${m[2]}`);
+    }
+    return { codes: [...new Set(codes)], ranges };
+  }
+
+  // Turns the audit's indented lines back into a tree.
+  function outline(rows) {
+    const sections = [];
+    let heading = false;
+    let stack = [];
+    for (const r of rows) {
+      if (r.size > 14) { heading = false; sections.push({ title: "", kids: [], skip: true }); continue; }
+      if (r.size > 12.5) {
+        if (heading) sections[sections.length - 1].title += ` ${r.main}`;
+        else sections.push({ title: r.main, kids: [] });
+        heading = true; stack = [];
+        continue;
+      }
+      heading = false;
+      const section = sections[sections.length - 1];
+      if (!section || section.skip) continue;
+      const counts = /Courses: \(([^)]*)\)/.exec(r.main)?.[1] ?? "";
+      const count = (word) => Number(new RegExp(`(\\d+) ${word}`).exec(counts)?.[1] ?? 0);
+      if (/^(Courses|Milestones): \(/.test(r.main)) { section.left = count("remaining"); continue; }
+      const taken = r.term || r.grade ? [...r.main.matchAll(COURSE)] : [];
+      const title = r.main.replace(/\s*\((Courses|Milestones): .*$/, "").replace(/\s*\(through .*$/, "").replace(/\s*\([\d.]+ hours enrolled\)/g, "").replace(/\s*\([\d.]+ hours?\).*$/, "").replace(/\s+remaining$/, "").trim();
+      const node = {
+        title, kids: [], taken, through: /\(through /.test(r.main),
+        left: taken.length ? 0 : count("remaining") || (/\bremaining$/i.test(r.main) ? 1 : 0),
+        other: /Milestones: \([^)]*remaining/.test(r.main),
+        hours: Number(/\(([\d.]+) hours?\)(?! enrolled)/.exec(r.main)?.[1] ?? 0) || undefined,
+        when: /(Spring|Summer|Autumn) ?['’]?(\d{2})$/.exec(r.term),
+      };
+      stack = stack.slice(0, r.depth);
+      const parent = stack.filter(Boolean).pop() ?? section;
+      parent.kids.push(node);
+      stack[r.depth] = node;
+    }
+    return sections.filter((s) => !s.skip);
+  }
+
+  function readNeeds(rows, program, oldGE) {
+    const needs = [];
+    const met = new Map();
+    const ge = new Set();
+    const checks = new Set();
+    const shortName = (t) => t.replace(/^[A-Z&]{2,10} \d{4}\S*\s+(?=\S)(?!or\b|and\b)/, "").split(" - ")[0].replace(/[:,]$/, "").trim();
+    const geOf = (n, inGE) => (inGE && !oldGE ? GE_OTHER.find(([re]) => re.test(n.title))?.[1] : null);
+    const deep = (n) => [n, ...n.kids.flatMap(deep)];
+    let want = 0;
+    let got = 0;
+    for (const s of outline(rows)) {
+      if (/Unmatched|General Graduation/i.test(s.title)) continue;
+      const inGE = /General Education/i.test(s.title);
+      const name = inGE ? "General Education Extras" : program;
+      const emit = (n, group, count, all) => {
+        const from = all ? deep(n).filter((x) => !x.taken.length) : [n];
+        const found = from.map((x) => codesIn(x.title));
+        const long = n.title.includes(" - ") ? n.title.slice(n.title.indexOf(" - ") + 3) : "";
+        const ways = all ? [...new Set(n.kids.filter((k) => k.left).map((k) => shortName(k.title)))].slice(0, 6) : [];
+        got += count;
+        needs.push({
+          group, name: shortName(n.title) || group, n: count, hours: n.hours,
+          codes: [...new Set(found.flatMap((f) => f.codes))], ranges: found.flatMap((f) => f.ranges),
+          note: ways.length > 1 ? `Your audit gives more than one way to finish this: ${ways.join("; ")}.` : long ? `Your audit says: ${long}.` : undefined,
+        });
+      };
+      const walk = (n, group, parent) => {
+        if (NOT_CLASSES.test(n.title)) return;
+        const id = geOf(n, inGE);
+        if (id) { if (n.left) ge.add(id); got += n.left; return; }
+        for (const m of n.taken) {
+          const label = n.through ? shortName(n.title) : parent ? shortName(parent.title) : shortName(n.title);
+          const key = `${group}|${label}`;
+          if (!met.has(key)) met.set(key, { group, name: label, codes: [] });
+          met.get(key).codes.push(`${m[1]} ${m[2]}|${n.when ? `${n.when[1]} 20${n.when[2]}` : "Before Ohio State"}`);
+        }
+        if (!n.left && n.other && !n.kids.length) checks.add(shortName(n.title));
+        const open = n.kids.filter((k) => k.left && !NOT_CLASSES.test(k.title));
+        const sum = open.reduce((t, k) => t + k.left, 0);
+        const known = inGE && deep(n).some((k) => k !== n && geOf(k, inGE));
+        if (n.left && !known && (!open.length || sum > n.left)) {
+          emit(n, group, n.left, open.length > 0);
+          n.kids.filter((k) => !k.left || k.taken.length).forEach((k) => walk(k, group, n));
+          return;
+        }
+        n.kids.forEach((k) => walk(k, group, n));
+        if (n.left > sum && open.length && !known) emit(n, group, n.left - sum, false);
+      };
+      want += s.left ?? 0;
+      for (const n of s.kids) walk(n, n.kids.length ? shortName(n.title) : name, null);
+    }
+    return { needs, met: [...met.values()], ge: [...ge], checks: [...checks], want, got };
+  }
+
   function totals(rows) {
     const facts = {};
     const i = rows.findIndex((r) => /^Courses Taken\b|^Taken\b/.test(r.main) && /\d+ courses? \(/.test(`${r.main} ${rows[rows.indexOf(r) + 1]?.main ?? ""}`));
@@ -206,7 +328,13 @@ window.AUDIT_READER = (() => {
     const rows = rowsOf(pages);
     const text = rows.map((r) => r.main).join("\n");
     if (!rows.length || !/audit|requirement/i.test(text)) throw new AuditError("No audit was found in that PDF. A scan or photo won't work, so save the PDF straight from OSU's degree audit page.");
-    if (!/BSCSE|CSENG-\s?BS/.test(text)) throw new AuditError("This looks like an audit for a different major. The planner only knows the BS in Computer Science and Engineering right now.");
+    const cse = /BSCSE|CSENG-\s?BS/.test(text);
+    const program = cse ? "BS Computer Science and Engineering" : programOf(rows);
+    if (!cse && !MAJORS.test(program)) {
+      throw new AuditError(program ? `This planner covers computer science, math, physics and engineering majors. This audit is for ${program}, so it can't be used here yet.` : "The major on this audit couldn't be read. Try saving it again from OSU's degree audit page.");
+    }
+    const fillers = cse ? FILLS : GE_OTHER;
+    const oldGE = !/New General Education/i.test(text);
 
     const found = new Map();
     const repeated = [];
@@ -247,7 +375,7 @@ window.AUDIT_READER = (() => {
         const key = `${course.code}|${term}`;
         const known = found.get(key) ?? course;
         found.set(key, known);
-        const fill = FILLS.find(([re]) => path.some((p) => re.test(p ?? "")));
+        const fill = (cse || /General Education/i.test(section)) && fillers.find(([re]) => path.some((p) => re.test(p ?? "")));
         if (fill && !known.fills) {
           known.fills = fill[1];
           if (fill[1] === "theme") known.theme = THEMES.find((t) => path.some((p) => letters(p ?? "").includes(letters(t))));
@@ -257,8 +385,16 @@ window.AUDIT_READER = (() => {
     const courses = [...found.values()];
     if (!courses.length) throw new AuditError("No classes could be read from that audit. Try saving it again from OSU's degree audit page.");
     const facts = totals(rows);
-    const audit = { program: "BS Computer Science and Engineering", courses, oldGE: !/New General Education/i.test(text), leftHours: facts.left?.hours };
-    if (spec.name && spec.needs.length) audit.spec = { name: spec.name, needs: [...new Set(spec.needs)] };
+    const audit = { program, courses, oldGE, leftHours: facts.left?.hours };
+    if (!cse) {
+      const { want, got, ...rest } = readNeeds(rows, program, oldGE);
+      Object.assign(audit, rest);
+      facts.open = { want, got };
+      // Every engineering audit lists the total hours for each major, so use the one that matches.
+      const hours = new Map(rows.map((r) => /^(.+?) - ([\d.]+) Hours\b/.exec(r.main)).filter(Boolean).map((m) => [letters(m[1]), Number(m[2])]));
+      audit.degreeHours = hours.get(letters(program));
+    }
+    if (cse && spec.name && spec.needs.length) audit.spec = { name: spec.name, needs: [...new Set(spec.needs)] };
     return { audit, grades: { repeated, cgpa: facts.cgpa }, facts };
   }
 
@@ -278,10 +414,15 @@ window.AUDIT_READER = (() => {
 
   const isText = (v, max = 200) => typeof v === "string" && v.length <= max;
   const okCourse = (c) => c && isText(c.code, 30) && isText(c.title) && isText(c.term, 40) && Number.isFinite(c.hours) && (c.grade === undefined || isText(c.grade, 8));
+  const isList = (v, ok, max = 400) => v === undefined || (Array.isArray(v) && v.length <= max && v.every(ok));
+  const okNeed = (n) => n && isText(n.group, 400) && isText(n.name, 400) && Number.isInteger(n.n) && n.n > 0 && n.n < 60 && (n.hours === undefined || Number.isFinite(n.hours)) && (n.note === undefined || isText(n.note, 3000))
+    && Array.isArray(n.codes) && n.codes.every((c) => isText(c, 30)) && Array.isArray(n.ranges) && n.ranges.every((x) => x && isText(x.subject, 12) && Number.isFinite(x.from) && Number.isFinite(x.to));
+  const okMet = (m) => m && isText(m.group, 400) && isText(m.name, 400) && Array.isArray(m.codes) && m.codes.every((c) => isText(c, 80));
+  const okOther = (a) => isList(a.needs, okNeed) && (a.needs === undefined || (Array.isArray(a.met) && a.met.every(okMet) && Array.isArray(a.ge) && a.ge.every((x) => isText(x, 20)))) && isList(a.checks, (c) => isText(c, 400));
   function readBackup(text) {
     let b;
     try { b = JSON.parse(text); } catch { throw new AuditError("That backup file is damaged and can't be opened."); }
-    if (b?.kind !== "degree-planner-backup" || !Array.isArray(b.audit?.courses) || !b.audit.courses.every(okCourse) || !(b.grades?.repeated ?? []).every(okCourse) || (b.track !== undefined && !isText(b.track, 20))) {
+    if (b?.kind !== "degree-planner-backup" || !Array.isArray(b.audit?.courses) || !b.audit.courses.every(okCourse) || !okOther(b.audit) || !(b.grades?.repeated ?? []).every(okCourse) || (b.track !== undefined && !isText(b.track, 20))) {
       throw new AuditError("That isn't a backup from this planner.");
     }
     return { audit: b.audit, grades: b.grades, backup: b };

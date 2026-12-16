@@ -1,4 +1,4 @@
-(() => {
+(function start() {
   "use strict";
   const DATA = window.CLASSES;
   const D = window.DEGREE;
@@ -21,13 +21,15 @@
   const SAVED = read(KEYS.audit);
   const OWN = !VISITOR && Boolean(window.MY_AUDIT);
   const AUDIT = SAVED?.audit ?? (OWN ? window.MY_AUDIT : { courses: [] });
+  // Other majors use extra class lists, which load before anything is worked out.
+  if (AUDIT.needs && !D.hasSubjects()) { D.loadSubjects().then(start); return; }
   const NEW = !SAVED && !OWN;
   const GRADES = SAVED ? SAVED.grades ?? null : OWN ? window.MY_GRADES ?? null : null;
   const marked = read(KEYS.marked) ?? [];
   // The specialization chosen here. Empty means the one on the audit, if it has one.
   const TRACK = read(KEYS.track) ?? "";
   const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK });
-  const REQ = { ...window.REQUIREMENTS, cseElectiveExclude: window.REQUIREMENTS.cseElectiveExclude.filter((c) => !(PLAN.spec?.requires ?? []).includes(c) || PLAN.left.some((r) => !r.kind && r.options.includes(c))), left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
+  const REQ = { ...window.REQUIREMENTS, cseElectiveExclude: window.REQUIREMENTS.cseElectiveExclude.filter((c) => !(PLAN.spec?.requires ?? []).includes(c) || PLAN.left.some((r) => !r.kind && r.options.includes(c))), requirements: PLAN.requirements, prereqs: PLAN.prereqs, degreeHours: PLAN.degreeHours, left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
   const COURSES = PLAN.courses.map((c) => ({ ...c, grade: c.grade ?? GRADES?.grades?.[c.code] }));
   const SLOTS = REQ.left.flatMap((r) => r.slots.map((s) => ({ ...s, req: r })));
 
@@ -144,7 +146,23 @@
     return rest && !covers.some(([re, ok]) => ok && re.test(rest)) ? rest : "";
   }
 
+  // For majors other than CSE, the prereqs come from OSU's own wording, so the answer is softer.
+  function auditReadiness(code, term, info) {
+    const c = info ?? termCodes.map((t) => courseAt(code, t) ?? courseAt(keysFor(code, t)[0], t)).find(Boolean);
+    if (!c) return { state: "check", text: "Prereqs Not Posted Yet" };
+    if (!c.prereq) return { state: "ok", text: "No Prereqs Listed" };
+    const rule = REQ.prereqs[code] ?? REQ.prereqs[base(code)] ?? { before: [], with: [] };
+    const earlier = plannedBy(term, false);
+    const same = plannedBy(term, true);
+    const ready = (x, sameTerm) => doneCodes.has(x) || (nowCodes.has(x) && (sameTerm || nowCodes.get(x) < term)) || (sameTerm ? same : earlier).has(x);
+    const missing = [...rule.before.filter((g) => !g.some((x) => ready(x, false))), ...rule.with.filter((g) => !g.some((x) => ready(x, true)))];
+    if (missing.length) return { state: "check", text: `OSU Lists ${missing.slice(0, 2).map((g) => (g.length > 2 ? `${g[0]} or Similar` : g.join(" or "))).join(" and ")} First` };
+    if (rule.mixed || (!rule.before.length && !rule.with.length)) return textLeft(c.prereq) ? { state: "check", text: "Check the Prereqs" } : { state: "ok", text: "Prereqs Look Met" };
+    return { state: "ok", text: "Prereqs Look Met" };
+  }
+
   function readiness(code, term, info) {
+    if (PLAN.byAudit) return auditReadiness(code, term, info);
     const rule = REQ.prereqs[code] ?? REQ.prereqs[base(code)];
     if (!rule) {
       // OSU leaves prereqs blank for these special-topic classes, which doesn't mean there are none.
@@ -181,6 +199,14 @@
     return c.max === 3 && (!near.length || near.some((n) => c.themes.some((t) => t.endsWith(n.theme)) && !key.startsWith(`${n.not} `)));
   }
 
+  const inRange = (r, code) => Boolean(r.ranges?.some((x) => code.startsWith(`${x.subject} `) && Number(/\d{4}/.exec(code)) >= x.from && Number(/\d{4}/.exec(code)) <= x.to));
+  // The subject this student's major uses most comes first when a requirement is wide open.
+  const MAIN = (() => {
+    const count = {};
+    for (const r of REQ.left) for (const o of r.need ? r.options : []) { const s = o.split(" ")[0]; count[s] = (count[s] ?? 0) + 1; }
+    return Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+  })();
+
   function optionsFor(req, term) {
     const all = DATA.terms[term]?.courses ?? {};
     const notTaken = (k) => !doneCodes.has(k) && !doneCodes.has(base(k)) && !nowCodes.has(k);
@@ -191,10 +217,13 @@
         .filter((k) => /^CSE [345]/.test(k) && !/H$/.test(k) && !REQ.cseElectiveExclude.includes(base(k)) && notTaken(k))
         .map((key) => ({ key, c: all[key] }));
     }
-    return req.options.filter(notTaken).flatMap((o) => {
+    const named = req.options.filter(notTaken).flatMap((o) => {
       const keys = keysFor(o, term);
       return keys.length ? keys.map((key) => ({ key, c: all[key] })) : [{ key: o, c: null }];
     });
+    if (!req.ranges) return named;
+    const more = Object.keys(all).filter((k) => (req.kind === "open" || inRange(req, k)) && !/H$/.test(k) && notTaken(k) && !named.some((x) => x.key === k));
+    return [...named, ...more.map((key) => ({ key, c: all[key] }))];
   }
 
   // A class fills one requirement only, so giving it to one slot clears it from any other.
@@ -272,6 +301,7 @@
   const cap = (text) => text.split(" ").map((w, i) => (i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
   const hrs = (n) => plural(n, "Hour");
   const TONES = { "CSE core": "red", "CSE choices": "plum", "Math, science and engineering": "teal", "General education": "gold", "Technical electives": "blue", "College of Engineering": "blue" };
+  [...new Set([...REQ.left, ...REQ.done].map((r) => r.group))].filter((g) => !TONES[g] && g !== "Extra credit hours").forEach((g, i) => { TONES[g] = ["red", "teal", "plum", "blue"][i % 4]; });
   const tone = (group) => `tone-${TONES[group] ?? "gray"}`;
   const chip = (text, kind) => h("span", { class: `chip ${kind ?? ""}` }, text);
 
@@ -400,6 +430,7 @@
   const hasRoom = (r) => live().some((s) => s.req.id === r.id && !state.slots[s.id].course);
   function fits(r, code, c) {
     if ([...r.options, ...(r.also ?? [])].some((o) => o === code || o === base(code))) return true;
+    if (r.need) return inRange(r, code);
     if (r.kind === "cse-elective") return /^CSE [345]\d{3}/.test(code) && !/H$/.test(code) && !REQ.cseElectiveExclude.includes(base(code));
     if (!c || honors(code, c)) return false;
     if (r.kind === "theme") return c.themes.length > 0;
@@ -445,7 +476,9 @@
     const theme = c && !honors(code, c) && REQ.left.find((r) => r.kind === "theme" && fits(r, code, c));
     if (theme) return { ok: false, title: "It Doesn't Fit Your Theme", text: "It's a theme class, but it doesn't go with the theme classes you already have. Open Choice Theme below to see ones that do." };
     if (!c && !REQ.requirements.some((r) => r.options.includes(base(code)))) return { ok: false, unsure: true, title: "Not Sure", text: "It isn't in this planner's class list. Check the number, or ask your advisor." };
-    return { ok: false, unsure: true, title: "Probably Not", text: `No requirement in this planner uses it. It may only add extra hours, so ask your advisor first.${AUDIT.oldGE ? " Your General Education rules aren't checked here." : ""}` };
+    const loose = REQ.left.filter((r) => r.kind === "open" && !r.minHours && hasRoom(r));
+    if (loose.length) return { ok: false, unsure: true, c, req: loose[0], title: "Not Sure", text: `Your audit doesn't name it, but it might count for ${loose.slice(0, 3).map((r) => cap(r.name)).join(" or ")}. Ask your advisor.` };
+    return { ok: false, unsure: true, title: "Probably Not", text: `No requirement in this planner uses it. It may only add extra hours, so ask your advisor first.${AUDIT.oldGE && !PLAN.byAudit ? " Your General Education rules aren't checked here." : ""}` };
   }
 
   const KNOWN = new Map();
@@ -560,6 +593,7 @@
             assign(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
           } }, "Put in Plan") : null,
           c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
+      PLAN.byAudit && c?.prereq && ready.state !== "ok" ? h("p", { class: "note" }, c.prereq) : null,
       open && !slot && !hasRoom(req) ? h("p", { class: "note" }, h("b", null, `${needFor(key).title}. `), needFor(key).text) : null,
       note ? h("p", { class: "note" }, note) : null,
       open && c ? [pastGrades(key), sectionList(key, c, req.id), h("details", null, h("summary", null, "About This Class"), h("p", null, c.about, c.prereq ? ` ${c.prereq}` : ""))] : null);
@@ -580,8 +614,10 @@
         (!ui.readyOnly || forSpec(key) || (c && readiness(key, ui.term, c).state === "ok")));
     }
     const hasSeat = (c) => Boolean(c) && (only ? onlineOpen(c).length > 0 : c.sections.some(isOpen));
-    const rank = ({ key, c }) => (forSpec(key) ? -8 : 0) + (c ? 0 : 4) + (readiness(key, ui.term, c).state === "ok" ? 0 : 2) + (hasSeat(c) ? 0 : 1);
+    const rank = ({ key, c }) => (forSpec(key) ? -8 : 0) + (req.kind === "open" ? (req.options.includes(base(key)) ? -16 : 0) + (key.startsWith(`${MAIN} `) ? -8 : 0) : 0) + (c ? 0 : 4) + (readiness(key, ui.term, c).state === "ok" ? 0 : 2) + (hasSeat(c) ? 0 : 1);
     options = options.map((o) => [rank(o), o]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const matches = options.length;
+    if (req.ranges) options = options.slice(0, 40);
 
     return h("section", { class: `card detail ${tone(req.group)}`, id: "detail", "aria-label": cap(req.name) },
       h("div", { class: "detail-top" },
@@ -596,7 +632,7 @@
           h("label", null, h("input", { type: "checkbox", id: "seats", checked: ui.seatsOnly, onchange: (e) => { ui.seatsOnly = e.target.checked; render("seats"); } }), "Only Open Seats"),
           ui.filter === "online" ? null : h("label", null, h("input", { type: "checkbox", id: "online", checked: ui.online, onchange: (e) => { ui.online = e.target.checked; render("online"); } }), "Only Online"),
           many ? h("span", null, `${options.length} of ${total} shown`) : null),
-        options.length ? options.map((o) => courseRow(o, req)) : h("p", { class: "empty" }, only && !total ? `No online sections for this in ${termName(ui.term)}.` : "No classes match. Try turning off a filter.")));
+        options.length ? [options.map((o) => courseRow(o, req)), matches > options.length ? h("p", { class: "empty" }, `${matches - options.length} more match. Search to narrow them down.`) : null] : h("p", { class: "empty" }, only && !total ? `No online sections for this in ${termName(ui.term)}.` : "No classes match. Try turning off a filter.")));
   }
 
   // For transfer credit, test credit or anything an advisor approved that the audit doesn't show.
@@ -696,14 +732,16 @@
     return [
       h("section", { class: "hero tall" }, scene(), h("div", { class: "wrap" },
         h("h2", null, `${left} Hours to Go`),
-        h("p", null, done || now ? `You've finished ${done} hours and you're taking ${now} now.` : "Here's the whole degree, from your first class to your capstone."),
+        h("p", null, done || now ? `You've finished ${done} hours and you're taking ${now} now.` : "Here's everything left, from your first class to your last."),
         h("div", { class: "bar", role: "img", "aria-label": `${done} hours done, ${now} in progress, ${left} left` },
           [["done", done, "Done"], ["now", now, "Now"], ["left", left, "Left"]].filter((x) => x[1]).map(([k, n, text]) => h("i", { class: `k-${k}`, style: `flex:${n}` }, `${n} ${text}`))))),
       road(),
       h("div", { class: "wrap page" },
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
         tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
-        AUDIT.oldGE ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
+        PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, `${AUDIT.program}: `), "This list follows what your audit says is left. Your major's rules aren't checked here, so go over your plan with your advisor.") : null,
+        AUDIT.checks?.length ? h("p", { class: "tip" }, h("b", null, "Also Still Open on Your Audit: "), `${AUDIT.checks.slice(0, 5).join("; ")}.`) : null,
+        AUDIT.oldGE && !PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
         short > 0 ? h("p", { class: "tip" }, h("b", null, `You'll Also Need ${hrs(short)} of Anything. `), `The degree takes ${REQ.degreeHours} hours in total.`) : null,
         needBox(),
         h("div", { class: "split" },
@@ -813,7 +851,7 @@
     const count = new Set(live().map((s) => state.slots[s.id].term)).size;
     return [
       hero("Semester Plan", `${total} hours over ${plural(count, "semester")}. Move a class and the planner checks its prereqs.`, [
-        h("a", { class: "btn", href: "#audit", onclick: () => { ui.toSpec = true; } }, `Specialization: ${PLAN.spec?.name ?? "Not Decided"}`),
+        PLAN.byAudit ? null : h("a", { class: "btn", href: "#audit", onclick: () => { ui.toSpec = true; } }, `Specialization: ${PLAN.spec?.name ?? "Not Decided"}`),
         h("button", { class: "btn", onclick: () => {
           if (!confirm("Go back to the suggested plan and schedule? Your changes will be lost.")) return;
           state = freshState(); save(); render();
@@ -976,6 +1014,7 @@
   const specName = (audit) => D.specOf(window.REQUIREMENTS, audit, "")?.name;
   // A newer audit keeps the choice made here, unless the official specialization has changed since.
   function firstWish(audit) {
+    if (audit.needs) return "";
     const official = D.specOf(window.REQUIREMENTS, audit, "");
     return official?.id === TRACK || (official && official.name !== specName(AUDIT)) ? "" : TRACK;
   }
@@ -1039,13 +1078,15 @@
   async function openFile(file) {
     if (!file || busy) return;
     busy = true; problem = ""; found = null; wishNew = ""; render();
-    try { found = await window.AUDIT_READER.read(file); wishNew = found.backup ? found.backup.track ?? "" : firstWish(found.audit); say("Your audit was read. Check it below."); }
+    try { found = await window.AUDIT_READER.read(file); if (found.audit.needs) await D.loadSubjects(); wishNew = found.backup ? found.backup.track ?? "" : firstWish(found.audit); say("Your audit was read. Check it below."); }
     catch (e) { problem = e instanceof window.AUDIT_READER.AuditError ? e.message : "That file couldn't be opened. Try another one."; }
     busy = false;
     render();
     if (found) { const el = document.getElementById("found"); el?.scrollIntoView({ block: "center" }); el?.focus({ preventScroll: true }); }
   }
 
+  // A kept plan only makes sense when the new audit is for the same major.
+  const sameMajor = (audit) => Boolean(audit.needs) === PLAN.byAudit && (!audit.needs || audit.program === AUDIT.program);
   const planned = () => Boolean(localStorage.getItem(KEYS.state) || marked.length) && !AUDIT.sample;
   function store(result, keepPlan) {
     const strip = (list) => list.map(({ grade, ...c }) => c);
@@ -1095,6 +1136,7 @@
     const done = part("done");
     const now = part("now");
     const left = plan.left.reduce((n, r) => n + r.hours, 0);
+    const keepable = planned() && sameMajor(audit);
     const off = facts ? [["finished", done, facts.taken], ["in-progress", now, facts.now]].filter(([, mine, theirs]) => theirs && (mine.courses !== theirs.courses || Math.abs(mine.hours - theirs.hours) > 0.5)) : [];
     const box = (id, text) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: keepBox[id], onchange: (e) => { keepBox[id] = e.target.checked; } }), text);
     return h("section", { class: "card found", id: "found", tabindex: "-1", "aria-label": "What was found" },
@@ -1105,33 +1147,36 @@
         h("div", null, h("b", null, left), h("span", null, "Hours Left"), h("small", null, "By This Planner's Count"))),
       off.map(([name, mine, theirs]) => h("p", { class: "alert" }, `Your audit lists ${theirs.courses} ${name} classes (${hrs(theirs.hours)}), but this found ${mine.courses} (${hrs(mine.hours)}). You can still use it, but check My Classes afterward.`)),
       facts?.taken && !off.length ? h("p", { class: "good-note" }, "These class counts match your audit.") : null,
+      facts?.open && facts.open.want !== facts.open.got ? h("p", { class: "alert" }, `Your audit counts ${plural(facts.open.want, "class", "es")} still needed for your major and General Education, but this found ${facts.open.got}. Check What I Need against your audit.`) : null,
+      audit.needs ? h("p", null, h("b", null, `${audit.program}. `), "The planner goes by what your audit says is left for this major.") : null,
       backup ? h("p", null, "This replaces the plan saved in this browser.") : [
-        h("div", { class: "wish" }, h("label", { for: "wish" }, specName(audit) ? `Your Audit Says ${specName(audit)}. Still Want It?` : "Which Specialization Do You Want?"),
+        audit.needs ? null : h("div", { class: "wish" }, h("label", { for: "wish" }, specName(audit) ? `Your Audit Says ${specName(audit)}. Still Want It?` : "Which Specialization Do You Want?"),
           specSelect("wish", audit, wishNew, (v) => { wishNew = v; render("wish"); }), specNotes(audit, wishNew, plan)),
         box("grades", "Keep my grades for the GPA calculator"),
-        planned() ? box("plan", "Keep the plan I already made") : null],
+        keepable ? box("plan", "Keep the plan I already made") : null],
       h("div", { class: "btns" },
-        h("button", { class: "btn main", onclick: () => store(found, !backup && planned() && keepBox.plan) }, backup ? "Open Backup" : "Use This Audit"),
+        h("button", { class: "btn main", onclick: () => store(found, !backup && keepable && keepBox.plan) }, backup ? "Open Backup" : "Use This Audit"),
         h("button", { class: "btn", onclick: () => { found = null; render(); } }, "Pick Another File")));
   }
 
   function viewAudit() {
     const step = (n, title, text) => h("li", null, h("i", null, n), h("div", null, h("b", null, title), h("p", null, text)));
     return [
-      hero(NEW ? "Plan Your CSE Degree" : "Your Audit", NEW ? "See what you still need, which classes have seats, and when you could graduate." : "Add a new audit when your classes change, or save a copy of your plan."),
+      hero(NEW ? "Plan Your Ohio State Degree" : "Your Audit", NEW ? "See what you still need, which classes have seats, and when you could graduate." : "Add a new audit when your classes change, or save a copy of your plan."),
       h("div", { class: "wrap page audit" },
-        h("div", null, found ? review() : picker(), NEW || found ? null : specCard(),
+        h("div", null, found ? review() : picker(), NEW || found || PLAN.byAudit ? null : specCard(),
           h("p", { class: "private" }, h("b", null, "Your Audit Stays With You. "), "It's read inside this browser and never uploaded. Your name and student ID aren't saved."),
           NEW ? h("div", { class: "btns" },
             h("button", { class: "btn", onclick: () => store({ audit: D.SAMPLE, grades: { repeated: [] } }, false) }, "Try a Made-Up Student"),
-            h("button", { class: "btn", onclick: () => store({ audit: { program: D.SAMPLE.program, courses: [] }, grades: { repeated: [] } }, false) }, "Start Without an Audit")) : null),
+            h("button", { class: "btn", onclick: () => store({ audit: { program: D.SAMPLE.program, courses: [] }, grades: { repeated: [] } }, false) }, "Start a CSE Plan Without an Audit"),
+            h("p", { class: "soft" }, "The made-up student is a computer science major. For any other major here, add your own audit.")) : null),
         h("div", { class: "side" },
           h("h2", null, "How It Works"),
           h("ol", { class: "steps" },
             step(1, "Save Your Audit", "Open your degree audit on OSU's website and save the report as a PDF."),
-            step(2, "Add It Here", "The planner reads your classes and works out what's left. You can also keep, change or drop your specialization."),
+            step(2, "Add It Here", "The planner reads your classes and works out what's left. CSE majors can also keep, change or drop their specialization."),
             step(3, "Come Back Anytime", "Your plan is saved in this browser, so you won't need the PDF again until your classes change.")),
-          h("p", { class: "soft" }, "Made for the BS in Computer Science and Engineering at the Columbus campus."),
+          h("p", { class: "soft" }, "Made for Ohio State students in Columbus majoring in computer science, math, physics or engineering."),
           NEW ? null : h("section", { class: "card keep" },
             h("h2", null, "Your Saved Plan"),
             h("p", null, SAVED ? "It's saved in this browser only. To use it on another device, save a backup and open it there." : "This copy uses the audit in your planner folder. Adding a new one here takes its place."),
@@ -1159,7 +1204,7 @@
         h("p", null, "This isn't an official audit. Check with your advisor before you enroll."),
         NEW ? null : h("p", null, h("a", { href: "#audit" }, "Update or Remove Your Audit"))),
       h("nav", { "aria-label": "Sources and credits" }, h("h2", null, "Sources and Credits"),
-        h("h3", null, "Ohio State"), REQ.sources.map((s) => credit(s.url, cap(s.label))),
+        h("h3", null, "Ohio State"), REQ.sources.filter((s) => !PLAN.byAudit || !/CSE/.test(s.label)).map((s) => credit(s.url, cap(s.label))),
         h("h3", null, "Past Grades"), credit("https://enesyilmazcode.github.io/Finder/", "Finder by Enes Yilmaz", "OSU public records, used with permission"),
         credit("https://github.com/EnesYilmazcode/Finder/blob/main/LICENSE", "Finder's License"),
         h("h3", null, "Teacher Ratings"), credit("https://www.ratemyprofessors.com/school/724", "Rate My Professors", "Links only, no ratings are copied. Finder helped match the pages."),

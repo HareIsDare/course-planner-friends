@@ -31,11 +31,31 @@ window.DEGREE = (() => {
 
   // Some lectures and labs name each other in OSU's list. The lecture leads, so its labs sit under it.
   const lead = (s) => (s.type === "Lecture" ? 0 : s.type === "Seminar" ? 1 : 2);
-  for (const term of Object.values(window.CLASSES?.terms ?? {})) {
-    for (const course of Object.values(term.courses)) {
-      const byId = new Map(course.sections.map((s) => [s.id, s]));
-      for (const s of [...course.sections].sort((a, b) => lead(a) - lead(b))) s.auto = s.auto.filter((id) => !byId.get(id)?.auto.includes(s.id));
-    }
+  function pairUp(course) {
+    const byId = new Map(course.sections.map((s) => [s.id, s]));
+    for (const s of [...course.sections].sort((a, b) => lead(a) - lead(b))) s.auto = s.auto.filter((id) => !byId.get(id)?.auto.includes(s.id));
+  }
+  for (const term of Object.values(window.CLASSES?.terms ?? {})) Object.values(term.courses).forEach(pairUp);
+
+  // Majors other than CSE need more class lists, so those files only load for the students who use them.
+  let loading = null;
+  let loaded = false;
+  function loadSubjects() {
+    loading ??= Promise.all(window.REQUIREMENTS.majorSubjects.map((s) => new Promise((next) => {
+      const el = document.createElement("script");
+      el.src = `data/subjects/${s}.js`;
+      el.onload = el.onerror = next;
+      document.head.append(el);
+    }))).then(() => {
+      for (const file of window.SUBJECTS ?? []) {
+        for (const [term, list] of Object.entries(file.terms)) {
+          const courses = window.CLASSES.terms[term]?.courses;
+          if (courses) for (const [key, c] of Object.entries(list)) if (!courses[key]) { pairUp(c); courses[key] = c; }
+        }
+      }
+      loaded = true;
+    });
+    return loading;
   }
 
   // Picks one time for each class so nothing overlaps, choosing open seats and later mornings first.
@@ -78,7 +98,93 @@ window.DEGREE = (() => {
 
   // The specialization to plan for: the student's own choice, or the one on their audit.
   const letters = (s) => s.toLowerCase().replace(/&|\band\b/g, "").replace(/[^a-z]/g, "");
+  // ---------- Majors other than CSE ----------
+  // Reads the order of classes from OSU's prereq wording. It's only a guide, so the page always shows the wording too.
+  const LONG_NAMES = { CHEMISTRY: "CHEM", MATHEMATICS: "MATH", STATISTICS: "STAT" };
+  function orderFrom(key, text, subjects, exists) {
+    const own = key.split(" ")[0];
+    const rule = { before: [], with: [] };
+    // Some classes have different prereqs for different majors.
+    const mixed = /\bIf [A-Z]|\bOption 1\b/.test(text);
+    const clean = text.replace(/\([^)]*\)/g, "").replace(/\bNot open\b[\s\S]*$/i, "").replace(/\bboth ((?:[A-Za-z]+ )?\S+) and (?:[A-Za-z]+ )?\d\S*/gi, "$1").replace(/\b\d{4}\S* and (\d{4}\S*), or (?=(?:[A-Za-z]+ )?\d{4})/gi, "$1, or ");
+    for (const part of clean.split(/(?=\b(?:prereqs?(?: or concur)?|concur)\b)/i)) {
+      const groups = /concur/i.test(part.slice(0, 20)) ? rule.with : rule.before;
+      let last = [];
+      for (const clause of part.split(/;|\.\s+(?=[A-Z])/)) {
+        let before = "";
+        const made = [];
+        for (const full of clause.split(/,?\s+and\s+/i)) {
+          const vague = /placement|subscore|standing/i.test(full);
+          const chunk = full.replace(/,?\s*(or )?credit for\b.*$/i, "");
+          const pieces = chunk.split(/,\s*/).filter((p) => /\d{4}/.test(p));
+          const end = pieces[pieces.length - 1] ?? "";
+          // "1250, 1260 or 1270" is a list of choices, but "2800, Math 2174 or 2415" is two separate needs.
+          const any = pieces.length < 2 || /,\s*or\b/i.test(chunk) || (/^\d{4}\S* or\b/i.test(end) && pieces.slice(0, -1).every((p) => !/ or /i.test(p)));
+          let subject = "";
+          const lists = pieces.map((p) => [...p.matchAll(/(?:\b([A-Za-z]+) )?\b(\d{4})(\.[\dx]+)?[A-Z]?(?!\d)/g)].map((m) => {
+            const word = LONG_NAMES[m[1]?.toUpperCase()] ?? m[1]?.toUpperCase();
+            // The first half of a two-part class, like 4901.01 before 4901.02.
+            if (`${own} ${m[2]}` === base(key) && /^\.\d+$/.test(m[3] ?? "") && (!word || word === own || !subjects.has(word))) return `${own} ${m[2]}${m[3]}`;
+            if (word && subjects.has(word)) { subject = word; return `${subject} ${m[2]}`; }
+            // A number on its own belongs to the subject just named, or to this class's own subject.
+            if (subject) return `${subject} ${m[2]}`;
+            return `${before && exists(`${before} ${m[2]}`) && !exists(`${own} ${m[2]}`) ? before : own} ${m[2]}`;
+          }));
+          before = subject || before;
+          if (!vague) made.push(...(any ? [lists.flat()] : lists).filter((g) => g.length));
+        }
+        // "Or" after a semicolon is another way to meet what came just before it.
+        if (/^\s*or\b/i.test(clause)) last.forEach((g) => g.push(...made.flat()));
+        else { groups.push(...made); last = made; }
+      }
+    }
+    const tidy = (list) => list.map((g) => [...new Set(g)].filter((c) => c !== base(key) && c !== key)).filter((g) => g.length);
+    const found = { before: tidy(rule.before), with: tidy(rule.with) };
+    return mixed ? { before: found.before.length ? [[...new Set(found.before.flat())]] : [], with: [], mixed } : found;
+  }
+
+  // Builds the requirement list from what the audit says is left.
+  function auditRules(REQ, DATA, AUDIT) {
+    const all = {};
+    for (const t of Object.keys(DATA.terms).sort().reverse()) Object.assign(all, DATA.terms[t].courses);
+    const keys = Object.keys(all);
+    const subjects = new Set([...REQ.majorSubjects, ...keys.map((k) => k.split(" ")[0])]);
+    const bases = new Set(keys.map(base));
+    const prereqs = {};
+    for (const k of keys) if (all[k].prereq) { const rule = orderFrom(k, all[k].prereq, subjects, (c) => bases.has(c)); prereqs[k] = rule; prereqs[base(k)] ??= rule; }
+    const listed = (code) => (all[code] ? code : base(code));
+    const info = (code) => all[code] ?? all[keys.find((k) => base(k) === code)];
+    const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
+    const ids = new Map();
+    const needs = AUDIT.needs.flatMap((x) => (x.n > 1 && x.codes.length === x.n && !x.ranges.length ? x.codes.map((c) => ({ ...x, n: 1, codes: [c], hours: undefined, name: `${x.name}: ${c}` })) : [x]));
+    const made = needs.map((x) => {
+      let options = [...new Set(x.codes.map(listed))];
+      // With no class named, a class with exactly the same title is the one it means.
+      if (!options.length && !x.ranges.length && x.n === 1) options = [...new Set(keys.filter((k) => letters(all[k].title) === letters(x.name) && !/H$/.test(k)).map(base))];
+      const single = x.n === 1 && options.length === 1 && !x.ranges.length;
+      const enough = options.length > x.n || x.ranges.length > 0;
+      const name = /^[A-Z&]+ \d{4}\S*$/.test(x.name) && info(listed(x.name)) ? info(listed(x.name)).title : x.name;
+      const each = x.hours ?? (single ? info(options[0])?.max : undefined) ?? 3;
+      let id = `n-${slug(x.group)}-${slug(x.name)}`;
+      ids.set(id, (ids.get(id) ?? 0) + 1);
+      if (ids.get(id) > 1) id += `-${ids.get(id)}`;
+      const levels = [...options.map((o) => Number(/\d/.exec(o)?.[0] ?? 4)), ...x.ranges.map((g) => g.from / 1000)];
+      const level = /capstone|senior/i.test(x.name) ? 6 : levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 4;
+      const open = !single && !enough;
+      const note = [x.note, open ? "Your audit doesn't name every class that counts here. Check it with your advisor, then search for the one you want." : single || x.n === 1 ? "" : `Pick ${x.n}.`].filter(Boolean).join(" ");
+      return { id, need: true, group: x.group, name, hours: each * x.n, rank: level, minHours: level === 6 ? 85 : undefined, options, ranges: x.ranges, kind: single ? undefined : open ? "open" : "list", note: note || undefined, slots: Array.from({ length: x.n }, (_, i) => ({ id: `${id}-${i + 1}`, hours: each })) };
+    });
+    // A math or science class the major still needs also covers that part of General Education.
+    const covered = new Set(made.filter((r) => !r.kind).flatMap((r) => info(r.options[0])?.ge ?? []));
+    const early = { "ge-launch": 1, "ge-writing": 1.2, "ge-citizen": 3.4, theme: 3.6, "ge-reflect": 6 };
+    const general = [...REQ.requirements, ...REQ.otherMajors].filter((r) => r.group === "General education")
+      .filter((r) => !(["ge-math", "ge-science"].includes(r.id) && covered.has(r.id)))
+      .map((r) => ({ ...r, rank: early[r.id] ?? 2.4 }));
+    return { ...REQ, requirements: [...made, ...general], prereqs, shared: [], degreeHours: AUDIT.degreeHours, specializations: [] };
+  }
+
   function specOf(REQ, AUDIT, choice) {
+    if (AUDIT.needs) return null;
     if (choice === "none") return null;
     if (choice) return REQ.specializations.find((s) => s.id === choice) ?? null;
     if (!AUDIT.spec?.name) return null;
@@ -89,6 +195,8 @@ window.DEGREE = (() => {
 
   // opts.track is the specialization the student chose. opts.keep is a plan to change as little as possible.
   function build(REQ, DATA, AUDIT, marked = [], opts = {}) {
+    const byAudit = Boolean(AUDIT.needs);
+    if (byAudit) REQ = auditRules(REQ, DATA, AUDIT);
     const spec = specOf(REQ, AUDIT, opts.track);
     const inSpec = specCodes(spec);
     const away = AUDIT.away ?? {};
@@ -112,6 +220,7 @@ window.DEGREE = (() => {
     for (const r of [...REQ.requirements].sort((a, b) => step(a) - step(b))) {
       if (AUDIT.oldGE && r.group === "General education") continue;
       if (marked.includes(r.id)) { results.set(r, { list: [], need: 0, marked: true }); continue; }
+      if (r.need) { settle(r, [], r.hours); continue; }
       const hinted = courses.filter((c) => !c.fills && c.hint === r.id);
       if (step(r) === 1) {
         const list = want(r, [...r.options.filter((o) => inSpec.has(o)), ...r.options, ...(r.also ?? [])]).slice(0, 1);
@@ -133,10 +242,22 @@ window.DEGREE = (() => {
       }
     }
 
+    if (byAudit) {
+      // The audit decides which General Education parts are still open.
+      for (const [r, x] of results) {
+        if (r.need || x.marked) continue;
+        if (!AUDIT.ge.includes(r.id)) { if (x.list.length) x.need = 0; else results.delete(r); }
+        else x.need ||= Math.min(3, r.hours);
+      }
+      AUDIT.met.forEach((m, i) => {
+        const list = courses.filter((c) => m.codes.includes(`${c.code}|${c.term}`));
+        if (list.length) { list.forEach((c) => { c.fills = `m-${i}`; }); done.push({ id: `m-${i}`, group: m.group, name: m.name, courses: list }); }
+      });
+    }
     for (const r of REQ.requirements) {
       const x = results.get(r);
       if (!x) continue;
-      if (!x.need) { done.push({ id: r.id, group: r.group, name: r.name, courses: x.list, marked: x.marked, main: r.options[0] }); continue; }
+      if (!x.need) { done.push({ id: r.id, group: r.group, name: r.name, courses: x.list, marked: x.marked, main: byAudit && r.kind ? undefined : r.options[0] }); continue; }
       const slots = r.kind ? cut(r, x.need) : r.slots;
       const entry = { ...r, hours: x.need, slots, taken: x.list };
       if (r.kind === "theme" || r.kind === "citizen") entry.pair = !x.list.length;
@@ -250,6 +371,11 @@ window.DEGREE = (() => {
       const isCse = (x) => x.r.kind === "cse-elective" || /^CSE/.test(x.course ?? "");
       const free = termsFrom(first, 60).filter((t) => !isSummer(t) && !away[t]);
       const end = free[free.length - 1];
+      // A capstone waits for 85 hours, or for everything else when the plan never gets that high.
+      const most1 = byAudit ? total(courses) + queue.filter((x) => !x.r.minHours).reduce((n, x) => n + x.s.hours, 0) : Infinity;
+      // Two classes that must be taken together, like a lecture and its separate lab.
+      const asks = (a, b) => [a, base(a)].some((k) => REQ.prereqs[k]?.with?.some((g) => g.includes(b) || g.includes(base(b))));
+      const together = (a, b) => byAudit && asks(a, b) && asks(b, a);
       const arrange = (most, mostCse) => {
         const waiting = queue.filter((x) => !fixed.has(x.s.id));
         const placed = new Map();
@@ -267,13 +393,19 @@ window.DEGREE = (() => {
           let cse = taking.filter((c) => c.code.startsWith("CSE")).length;
           const before = (c) => have.has(c) || (now.has(c) && now.get(c) < t) || (placed.has(c) && placed.get(c) < t);
           const same = (c) => before(c) || now.has(c) || placed.has(c);
+          const pair = (o, c) => together(o, c) && (REQ.prereqs[o]?.before ?? []).every((g) => !possible(g) || g.some(before));
           const past = earned + total(courses.filter((c) => c.status !== "done" && termCode(c.term) < t));
           const ready = (x) => {
-            if (x.r.minHours && past < x.r.minHours) return false;
+            if (x.r.minHours && past < Math.min(x.r.minHours, most1)) return false;
+            // Nothing goes in the coming semester unless what OSU lists before it is done.
+            const blocked = (c) => [...(REQ.prereqs[c]?.before ?? []), ...(REQ.prereqs[c]?.with ?? [])].some((g) => (t === first && !possible(g)) || (possible(g) && !g.some((o) => same(o) || pair(o, c))));
+            if (byAudit && x.course && t === first && blocked(x.course)) return false;
+            // A choice waits until at least one of its classes could be taken.
+            if (byAudit && !x.course && x.r.options.length && t !== end && x.r.options.every(blocked)) return false;
             if (x.r.after && !x.r.after.every(before)) return false;
             if (x.course && DATA.terms[t] && !Object.keys(DATA.terms[t].courses).some((k) => k === x.course || base(k) === x.course)) return false;
             const rule = REQ.prereqs[x.course];
-            return !rule || ((rule.before ?? []).every((g) => !possible(g) || g.some(before)) && (rule.with ?? []).every((g) => !possible(g) || g.some(same)));
+            return !rule || ((rule.before ?? []).every((g) => !possible(g) || g.some(before)) && (rule.with ?? []).every((g) => !possible(g) || g.some((o) => same(o) || pair(o, x.course))));
           };
           let here = 0;
           for (;;) {
@@ -287,6 +419,16 @@ window.DEGREE = (() => {
             if (isCse(x)) cse++;
           }
           earned += here;
+        }
+        if (byAudit && waiting.length) {
+          // Anything that couldn't be placed goes after the rest, not years away.
+          let i = free.indexOf(Object.values(plan).map((v) => v.term).sort().pop() ?? first) + 1;
+          let hours = 0;
+          for (const x of waiting.splice(0)) {
+            if (hours + x.s.hours > most) { i++; hours = 0; }
+            plan[x.s.id] = { course: x.course, term: free[Math.min(i, free.length - 1)] };
+            hours += x.s.hours;
+          }
         }
         for (const x of waiting) plan[x.s.id] = { course: x.course, term: end };
         return { plan, count };
@@ -307,7 +449,7 @@ window.DEGREE = (() => {
     const lastUsed = Object.values(plan).map((v) => v.term).sort().pop() ?? first;
     terms = termsFrom(first, 60);
     terms = terms.slice(0, Math.max(9, terms.indexOf(lastUsed) + (AUDIT.suggested ? 1 : 4)));
-    return { left, done, courses, have, now, away, plan, picks, spec, inSpec, spill, terms: terms.map((code) => ({ code, name: termName(code) })) };
+    return { left, done, courses, have, now, away, plan, picks, spec, inSpec, spill, byAudit, requirements: REQ.requirements, prereqs: REQ.prereqs, degreeHours: REQ.degreeHours, terms: terms.map((code) => ({ code, name: termName(code) })) };
   }
 
   const join = (items, word) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items[items.length - 1]}`);
@@ -330,5 +472,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, specOf, specCodes, specText, termCode, termName, base, SAMPLE };
+  return { build, loadSubjects, hasSubjects: () => loaded, specOf, specCodes, specText, termCode, termName, base, SAMPLE };
 })();

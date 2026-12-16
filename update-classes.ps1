@@ -77,6 +77,33 @@ function Read-Seats([string]$subject, [string]$termCode) {
   return @{ seats = $seats; updated = $updated }
 }
 
+function New-Section($x, $seat) {
+  $meet = @()
+  $who = @()
+  foreach ($m in @($x.meetings)) {
+    $days = ''
+    foreach ($pair in @(@('monday', 'M'), @('tuesday', 'T'), @('wednesday', 'W'), @('thursday', 'R'), @('friday', 'F'), @('saturday', 'S'), @('sunday', 'U'))) {
+      if ($m.($pair[0])) { $days += $pair[1] }
+    }
+    $meet += , ([ordered]@{ days = $days; start = $m.startTime; end = $m.endTime; place = $m.buildingDescription; from = $m.startDate; to = $m.endDate })
+    foreach ($i in @($m.instructors)) { if ($i.displayName -and $who -notcontains $i.displayName) { $who += $i.displayName } }
+  }
+  $seatOut = $null
+  $auto = @()
+  if ($seat) { $seatOut = @($seat.taken, $seat.limit, $seat.wait); $auto = @($seat.auto) }
+  return [ordered]@{
+    id = [string]$x.classNumber; type = $x.component; mode = $x.instructionMode; session = $x.sessionDescription
+    seats = $seatOut; auto = $auto; teachers = @($who); meetings = @($meet)
+  }
+}
+
+# Splits OSU's description from the prereqs that follow it.
+function Split-About([string]$text) {
+  $desc = $text -replace '\s+', ' '
+  if ($desc -match 'Prereq(?: or concur)?:\s*(.*)$') { return $desc.Substring(0, $desc.Length - $Matches[0].Length).Trim(), $Matches[0].Trim() }
+  return $desc, ''
+}
+
 # Which terms to fetch: everything after the current one, or the newest if nothing newer is out.
 $allTerms = @((Read-Json "$api/searchableTermsV2").data.data | Sort-Object strm)
 $now = Get-Date
@@ -89,7 +116,7 @@ else {
 }
 if ($terms.Count -eq 0) { throw 'OSU is not listing that term.' }
 
-$wanted = @($req.requirements | ForEach-Object { $_.options } | Where-Object { $_ } | Select-Object -Unique)
+$wanted = @(@($req.requirements) + @($req.otherMajors) | ForEach-Object { $_.options } | Where-Object { $_ } | Select-Object -Unique)
 $outTerms = [ordered]@{}
 
 foreach ($t in $terms) {
@@ -121,12 +148,7 @@ foreach ($t in $terms) {
       if ($c.catalogNumber -notmatch $b.match) { continue }
       $key = "$($c.subject) $($c.catalogNumber)"
       if (-not $courses.Contains($key)) {
-        $desc = ([string]$c.description) -replace '\s+', ' '
-        $pre = ''
-        if ($desc -match 'Prereq(?: or concur)?:\s*(.*)$') {
-          $pre = $Matches[0].Trim()
-          $desc = $desc.Substring(0, $desc.Length - $Matches[0].Length).Trim()
-        }
+        $desc, $pre = Split-About $c.description
         $courses[$key] = [ordered]@{
           title = $c.title; min = $c.minUnits; max = $c.maxUnits; about = $desc; prereq = $pre
           themes = @(); ge = @(); sections = New-Object Collections.ArrayList
@@ -147,23 +169,7 @@ foreach ($t in $terms) {
         $seat = $seatCache[$c.subject].seats[$id]
         # 0/0 means the department has shut the section.
         if ($seat -and $seat.limit -eq 0) { continue }
-        $meet = @()
-        $who = @()
-        foreach ($m in @($x.meetings)) {
-          $days = ''
-          foreach ($pair in @(@('monday', 'M'), @('tuesday', 'T'), @('wednesday', 'W'), @('thursday', 'R'), @('friday', 'F'), @('saturday', 'S'), @('sunday', 'U'))) {
-            if ($m.($pair[0])) { $days += $pair[1] }
-          }
-          $meet += , ([ordered]@{ days = $days; start = $m.startTime; end = $m.endTime; place = $m.buildingDescription; from = $m.startDate; to = $m.endDate })
-          foreach ($i in @($m.instructors)) { if ($i.displayName -and $who -notcontains $i.displayName) { $who += $i.displayName } }
-        }
-        $seatOut = $null
-        $auto = @()
-        if ($seat) { $seatOut = @($seat.taken, $seat.limit, $seat.wait); $auto = @($seat.auto) }
-        [void]$entry.sections.Add([ordered]@{
-            id = $id; type = $x.component; mode = $x.instructionMode; session = $x.sessionDescription
-            seats = $seatOut; auto = $auto; teachers = @($who); meetings = @($meet)
-          })
+        [void]$entry.sections.Add((New-Section $x $seat))
       }
     }
   }
@@ -183,4 +189,53 @@ if ($outTerms.Count -eq 0) { throw 'OSU returned too little data, so your saved 
 $result = [ordered]@{ fetched = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); terms = $outTerms }
 $json = $result | ConvertTo-Json -Depth 12 -Compress
 [IO.File]::WriteAllText($outFile, "window.CLASSES = $json;`n", (New-Object Text.UTF8Encoding($false)))
-Write-Host "Done. Reload the planner to see the changes."
+Write-Host 'Saved the main class list.'
+
+# Classes for the other majors, one file for each subject, so the page only loads the ones a student needs.
+$subjectDir = Join-Path $root 'data\subjects'
+$null = New-Item -ItemType Directory -Force -Path $subjectDir
+$names = @($req.majorSubjects)
+$titles = [ordered]@{}
+$have = @{}
+$n = 0
+foreach ($name in $names) {
+  $n++
+  Write-Progress -Activity 'Saving classes for other majors' -Status $name -PercentComplete (100 * $n / $names.Count)
+  $byTerm = [ordered]@{}
+  foreach ($code in $outTerms.Keys) {
+    $rows = Read-Search "q=&subject=$($name.ToLower())&academic-career=ugrd" $code
+    if ($rows.Count -eq 0) { continue }
+    $seatList = (Read-Seats $name $code).seats
+    $list = [ordered]@{}
+    $seen = @{}
+    foreach ($row in $rows) {
+      $c = $row.course
+      if ($c.subject -ne $name -or $c.catalogNumber -notmatch '^[1-5]\d{3}') { continue }
+      $key = "$($c.subject) $($c.catalogNumber)"
+      foreach ($x in @($row.sections)) {
+        $id = [string]$x.classNumber
+        if ($seen["$key|$id"] -or $x.component -eq 'Independent Study') { continue }
+        $seen["$key|$id"] = $true
+        $seat = $seatList[$id]
+        if ($seat -and $seat.limit -eq 0) { continue }
+        if (-not $list.Contains($key)) {
+          $desc, $pre = Split-About $c.description
+          $list[$key] = [ordered]@{ title = $c.title; min = $c.minUnits; max = $c.maxUnits; about = $desc; prereq = $pre; themes = @(); ge = @(); sections = New-Object Collections.ArrayList }
+          $titles[$key] = $true
+        }
+        [void]$list[$key].sections.Add((New-Section $x $seat))
+      }
+    }
+    if ($list.Count) { $byTerm[$code] = $list }
+  }
+  if ($byTerm.Count -eq 0) { continue }
+  $have["$name.js"] = $true
+  $text = ConvertTo-Json ([ordered]@{ subject = $name; terms = $byTerm }) -Depth 12 -Compress
+  [IO.File]::WriteAllText((Join-Path $subjectDir "$name.js"), "(window.SUBJECTS ??= []).push($text);`n", (New-Object Text.UTF8Encoding($false)))
+}
+Write-Progress -Activity 'Saving classes for other majors' -Completed
+if ($titles.Count -lt 200) { throw 'OSU returned too few classes, so the lists for other majors may be incomplete. Try again later.' }
+# Subjects with no classes this time are removed, so nothing old is shown.
+Get-ChildItem $subjectDir -Filter '*.js' | Where-Object { -not $have[$_.Name] } | Remove-Item
+Write-Host "  $($have.Count) subjects, $($titles.Count) courses"
+Write-Host 'Done. Reload the planner to see the changes.'
