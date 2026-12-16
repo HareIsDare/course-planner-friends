@@ -324,5 +324,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .soft { color: var(--soft); }
 .keep { margin-top: 28px; padding: 22px 24px; display: grid; gap: 12px; } .keep h2 { font-size: 24px; }
 .gpa-note { margin: 16px 28px 0; }
+.wish { background: var(--sunk); border-radius: 12px; padding: 16px 18px; width: 100%; display: grid; gap: 10px; } .wish label, .keep label { font-weight: 800; } .wish select, .keep select { width: 100%; min-height: 46px; font-size: 16px; } .keep .alert { margin: 0; }
+.changes { background: var(--sunk); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; } .changes ul { margin: 0; padding-left: 20px; display: grid; gap: 5px; }
 @media (max-width: 900px) { .audit { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .drop { min-height: 230px; } .drop > b { font-size: 25px; } .found { padding: 20px 18px; } .facts { gap: 8px; } .facts > div { padding: 12px; } .facts b { font-size: 34px; } .facts span { font-size: 14.5px; } }

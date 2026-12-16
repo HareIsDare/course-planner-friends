@@ -2,6 +2,7 @@ window.REQUIREMENTS = {
   "checked": "2026-12-15",
   "sources": [
     { "label": "BS CSE requirements", "url": "https://cse.osu.edu/prospective-students/undergrad/majors/bs-cse-program-information" },
+    { "label": "CSE specializations", "url": "https://cse.osu.edu/bscse-and-bscis-specializations" },
     { "label": "Approved electives outside CSE", "url": "https://cse.osu.edu/technical-electives-outside-department" },
     { "label": "OSU General Education", "url": "https://ugeducation.osu.edu/academics/general-education-ge" },
     { "label": "OSU class search", "url": "https://classes.osu.edu/" },
@@ -119,6 +120,16 @@ window.REQUIREMENTS = {
   "shared": [
     { "id": "ge-math", "group": "General education", "name": "Math and Data Analysis", "from": "calc1" },
     { "id": "ge-science", "group": "General education", "name": "Natural Science", "from": "physics" }
+  ],
+  "specializations": [
+    { "id": "individual", "name": "Individualized", "requires": [], "pick": [] },
+    { "id": "ai", "name": "Artificial Intelligence", "requires": ["CSE 3521"], "pick": [{ "n": 2, "from": ["CSE 5523", "CSE 5524", "CSE 5525", "CSE 5526", "CSE 5243", "CSE 5914"] }] },
+    { "id": "graphics", "name": "Computer Graphics and Game Design", "requires": ["CSE 3541", "CSE 3902"], "pick": [{ "n": 1, "from": ["CSE 5542", "CSE 5543", "CSE 5544", "CSE 5545", "CSE 5546", "CSE 5912", "CSE 5913"] }] },
+    { "id": "networking", "name": "Computer Networking", "requires": ["CSE 3461"], "pick": [{ "n": 2, "from": ["CSE 5432", "CSE 5462", "CSE 5463", "CSE 5472", "CSE 5473"] }] },
+    { "id": "systems", "name": "Computer Systems", "requires": ["CSE 3421"], "pick": [{ "n": 1, "from": ["CSE 5433", "CSE 5441"] }, { "n": 1, "from": ["CSE 5433", "CSE 5441", "CSE 3461", "CSE 5243"] }] },
+    { "id": "data", "name": "Database Systems and Data Analytics", "requires": ["CSE 3241", "CSE 5242"], "pick": [{ "n": 1, "from": ["CSE 5243", "CSE 5523"] }] },
+    { "id": "security", "name": "Information and Computation Assurance", "requires": ["CSE 3241", "CSE 3461", "CSE 3901", "CSE 4471", "CSE 5473", "CSE 5474"], "pick": [] },
+    { "id": "software", "name": "Software Engineering", "requires": ["CSE 3231", "CSE 3232"], "pick": [{ "n": 1, "from": ["CSE 3321", "CSE 5234", "CSE 5235", "CSE 5236", "CSE 5474"] }] }
   ],
   "cseElectiveExclude": ["CSE 3231", "CSE 3241", "CSE 3341", "CSE 3421", "CSE 3430", "CSE 3461", "CSE 3521", "CSE 3541", "CSE 3901", "CSE 3902", "CSE 3903", "CSE 4191", "CSE 4193", "CSE 4998", "CSE 4999", "CSE 5052", "CSE 5193", "CSE 5194", "CSE 5911", "CSE 5912", "CSE 5913", "CSE 5914", "CSE 5915", "CSE 5917"],
   "courseNotes": {

@@ -14,7 +14,7 @@
   // with its own separate storage, so it can't change your plan.
   const VISITOR = /[?&]visitor\b/.test(location.search);
   const keyName = (name) => `${VISITOR ? "visitor-" : ""}degree-planner-${name}`;
-  const KEYS = { state: keyName("v1"), audit: keyName("audit"), marked: keyName("marked"), gpa: keyName("gpa"), grades: keyName("show-grades") };
+  const KEYS = { state: keyName("v1"), audit: keyName("audit"), marked: keyName("marked"), gpa: keyName("gpa"), grades: keyName("show-grades"), track: keyName("track") };
   const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 
   // An uploaded audit comes first. Without one, the planner uses the private files in the data folder, if they're there.
@@ -24,8 +24,10 @@
   const NEW = !SAVED && !OWN;
   const GRADES = SAVED ? SAVED.grades ?? null : OWN ? window.MY_GRADES ?? null : null;
   const marked = read(KEYS.marked) ?? [];
-  const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked);
-  const REQ = { ...window.REQUIREMENTS, left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
+  // The specialization chosen here. Empty means the one on the audit, if it has one.
+  const TRACK = read(KEYS.track) ?? "";
+  const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK });
+  const REQ = { ...window.REQUIREMENTS, cseElectiveExclude: window.REQUIREMENTS.cseElectiveExclude.filter((c) => !(PLAN.spec?.requires ?? []).includes(c) || PLAN.left.some((r) => !r.kind && r.options.includes(c))), left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
   const COURSES = PLAN.courses.map((c) => ({ ...c, grade: c.grade ?? GRADES?.grades?.[c.code] }));
   const SLOTS = REQ.left.flatMap((r) => r.slots.map((s) => ({ ...s, req: r })));
 
@@ -528,6 +530,7 @@
       })));
   }
 
+  const forSpec = (key) => PLAN.inSpec.has(base(key));
   function courseRow({ key, c }, req) {
     const ready = readiness(key, ui.term, c);
     const id = `${req.id}|${key}`;
@@ -545,6 +548,7 @@
           c ? h("p", null, c.title) : null,
           h("div", { class: "chips" },
             slot ? chip(`In Your Plan: ${termName(state.slots[slot.id].term)}`, "solid") : null,
+            forSpec(key) ? chip("For Your Specialization", "good") : null,
             c ? chip(hoursOf(c)) : chip(`Not Offered in ${termName(ui.term)}`, "warn"),
             readyChip(ready),
             ways.length ? chip(waysOpen ? `Online: ${waysOpen} of ${plural(ways.length, "Section")} Open` : "Online: Full", waysOpen ? "web" : "warn") : null,
@@ -573,10 +577,10 @@
       const q = ui.search.trim().toLowerCase();
       options = options.filter(({ key, c }) =>
         (!q || `${key} ${c?.title ?? ""}`.toLowerCase().includes(q)) &&
-        (!ui.readyOnly || (c && readiness(key, ui.term, c).state === "ok")));
+        (!ui.readyOnly || forSpec(key) || (c && readiness(key, ui.term, c).state === "ok")));
     }
     const hasSeat = (c) => Boolean(c) && (only ? onlineOpen(c).length > 0 : c.sections.some(isOpen));
-    const rank = ({ key, c }) => (c ? 0 : 4) + (readiness(key, ui.term, c).state === "ok" ? 0 : 2) + (hasSeat(c) ? 0 : 1);
+    const rank = ({ key, c }) => (forSpec(key) ? -8 : 0) + (c ? 0 : 4) + (readiness(key, ui.term, c).state === "ok" ? 0 : 2) + (hasSeat(c) ? 0 : 1);
     options = options.map((o) => [rank(o), o]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
     return h("section", { class: `card detail ${tone(req.group)}`, id: "detail", "aria-label": cap(req.name) },
@@ -808,11 +812,12 @@
     const total = live().reduce((n, s) => n + slotHours(s), 0);
     const count = new Set(live().map((s) => state.slots[s.id].term)).size;
     return [
-      hero("Semester Plan", `${total} hours over ${plural(count, "semester")}. Move a class and the planner checks its prereqs.`,
+      hero("Semester Plan", `${total} hours over ${plural(count, "semester")}. Move a class and the planner checks its prereqs.`, [
+        h("a", { class: "btn", href: "#audit", onclick: () => { ui.toSpec = true; } }, `Specialization: ${PLAN.spec?.name ?? "Not Decided"}`),
         h("button", { class: "btn", onclick: () => {
           if (!confirm("Go back to the suggested plan and schedule? Your changes will be lost.")) return;
           state = freshState(); save(); render();
-        } }, "Start Over")),
+        } }, "Start Over")]),
       h("div", { class: "wrap page" },
         h("div", { class: "terms" }, REQ.planTerms.map((t) => {
           const here = live().filter((s) => state.slots[s.id].term === t.code);
@@ -965,10 +970,76 @@
   let busy = false;
   const keepBox = { grades: true, plan: true };
 
+  // ---------- Specialization ----------
+  let wish = TRACK;
+  let wishNew = "";
+  const specName = (audit) => D.specOf(window.REQUIREMENTS, audit, "")?.name;
+  // A newer audit keeps the choice made here, unless the official specialization has changed since.
+  function firstWish(audit) {
+    const official = D.specOf(window.REQUIREMENTS, audit, "");
+    return official?.id === TRACK || (official && official.name !== specName(AUDIT)) ? "" : TRACK;
+  }
+  function specSelect(id, audit, value, change) {
+    const own = D.specOf(window.REQUIREMENTS, audit, "");
+    const others = REQ.specializations.filter((s) => s.id !== own?.id);
+    return h("select", { id, onchange: (e) => change(e.target.value) },
+      [["", own ? `Keep ${own.name}` : "Not Decided Yet"],
+        ...others.map((s) => [s.id, s.id === "individual" ? "Individualized (No Set List)" : `${own ? "Change to " : ""}${s.name}`]),
+        ...(own ? [["none", "Not Decided Yet"]] : [])]
+        .map(([v, text]) => h("option", { value: v, selected: v === value }, text)));
+  }
+  function specNotes(audit, value, plan) {
+    const spec = plan.spec;
+    const own = specName(audit);
+    return [
+      h("p", null, !spec ? "The planner leaves these classes open for now. OSU does need you to pick one before you graduate."
+        : spec.id === "individual" ? "OSU asks every CSE major to have a specialization. Individualized is the one without a set list, so you and a CSE advisor choose your electives together."
+        : D.specText(spec)),
+      plan.spill.length ? h("p", { class: "alert" }, `You don't have enough CSE elective hours left for ${listText(plan.spill)}, so this could add classes. Ask your advisor first.`) : null,
+      value && own ? h("p", { class: "soft" }, `Your audit will still say ${own} until a CSE advisor changes it.`) : null,
+    ];
+  }
+  // Builds the plan for a new choice while keeping as much of the current one as possible.
+  function replan(audit, marks, track, before, slots, picks) {
+    const was = D.specCodes(D.specOf(window.REQUIREMENTS, audit, before));
+    const next = D.specCodes(D.specOf(window.REQUIREMENTS, audit, track));
+    return D.build(window.REQUIREMENTS, DATA, audit, marks, { track, keep: { slots, picks, drop: new Set([...was].filter((c) => !next.has(c))) } });
+  }
+  function specCard() {
+    const plan = wish === TRACK ? PLAN : replan(AUDIT, marked, wish, TRACK, state.slots, state.picks);
+    const rows = wish === TRACK ? [] : plan.left.flatMap((r) => r.slots.map((s) => ({ r, from: state.slots[s.id], to: plan.plan[s.id] }))).filter((x) => x.from && x.to);
+    const swaps = [...new Set(rows.map((x) => x.r))].map((r) => {
+      const codes = (side) => rows.filter((x) => x.r === r && x[side].course).map((x) => x[side].course);
+      return { r, add: codes("to").filter((c) => !codes("from").includes(c)), drop: codes("from").filter((c) => !codes("to").includes(c)) };
+    }).filter((x) => x.add.length || x.drop.length);
+    const end = (side) => rows.map((x) => x[side].term).sort().pop();
+    const shifted = rows.filter((x) => x.from.term !== x.to.term).length;
+    return h("section", { class: "card keep", id: "spec" },
+      h("h2", { tabindex: "-1" }, "Your Specialization"),
+      h("label", { for: "spec-pick" }, "What do you want to do?"),
+      specSelect("spec-pick", AUDIT, wish, (v) => { wish = v; render("spec-pick"); }),
+      specNotes(AUDIT, wish, plan),
+      wish === TRACK ? null : [
+        h("div", { class: "changes" }, h("b", null, swaps.length || shifted ? "What Changes in Your Plan" : "Your Classes Stay the Same"),
+          swaps.length ? h("ul", null, swaps.map((x) => h("li", null, `${cap(x.r.name)}: `, h("b", null, x.add.length ? listText(x.add) : "Open, your choice"), x.drop.length ? ` instead of ${listText(x.drop)}` : ""))) : null,
+          shifted ? h("p", null, `${plural(shifted, "later class", "es")} ${shifted === 1 ? "moves" : "move"} to a different semester so the prereqs still work.`) : null,
+          end("to") > end("from") ? h("p", { class: "bad" }, `You'd finish in ${D.termName(end("to"))} instead of ${D.termName(end("from"))}.`) : null),
+        h("div", { class: "btns" },
+          h("button", { class: "btn main", onclick: () => {
+            try {
+              localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: awayKey }));
+              if (wish) localStorage.setItem(KEYS.track, JSON.stringify(wish)); else localStorage.removeItem(KEYS.track);
+            } catch { say("Your browser isn't saving changes."); return; }
+            history.replaceState(null, "", "#plan");
+            location.reload();
+          } }, "Update My Plan"),
+          h("button", { class: "btn", onclick: () => { wish = TRACK; render("spec-pick"); } }, "Cancel"))]);
+  }
+
   async function openFile(file) {
     if (!file || busy) return;
-    busy = true; problem = ""; found = null; render();
-    try { found = await window.AUDIT_READER.read(file); say("Your audit was read. Check it below."); }
+    busy = true; problem = ""; found = null; wishNew = ""; render();
+    try { found = await window.AUDIT_READER.read(file); wishNew = found.backup ? found.backup.track ?? "" : firstWish(found.audit); say("Your audit was read. Check it below."); }
     catch (e) { problem = e instanceof window.AUDIT_READER.AuditError ? e.message : "That file couldn't be opened. Try another one."; }
     busy = false;
     render();
@@ -984,6 +1055,11 @@
     try {
       if (!keepPlan) for (const k of [KEYS.state, KEYS.marked, KEYS.gpa]) localStorage.removeItem(k);
       localStorage.setItem(KEYS.audit, JSON.stringify({ audit, grades: keepBox.grades ? result.grades ?? { repeated: [] } : null }));
+      if (wishNew) localStorage.setItem(KEYS.track, JSON.stringify(wishNew)); else localStorage.removeItem(KEYS.track);
+      if (keepPlan && (wishNew !== TRACK || specName(audit) !== specName(AUDIT))) {
+        const next = replan(audit, marked, wishNew, TRACK, state.slots, state.picks);
+        localStorage.setItem(KEYS.state, JSON.stringify({ slots: next.plan, picks: next.picks, away: Object.keys(next.away).sort().join() }));
+      }
       for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
     } catch { problem = "Your browser won't let this page save. Check that you aren't in a private window."; found = null; render(); return; }
     history.replaceState(null, "", "#left");
@@ -992,7 +1068,7 @@
 
   function saveBackup() {
     const { suggested, tip, ...audit } = AUDIT;
-    const copy = { kind: "degree-planner-backup", saved: new Date().toISOString(), audit: { ...audit, courses: COURSES.map(({ hint, ...c }) => ({ ...c, fills: hint })) }, grades: GRADES ? { repeated: GRADES.repeated ?? [], cgpa: GRADES.cgpa } : null, state, marked, gpa };
+    const copy = { kind: "degree-planner-backup", saved: new Date().toISOString(), audit: { ...audit, courses: COURSES.map(({ hint, ...c }) => ({ ...c, fills: hint })) }, grades: GRADES ? { repeated: GRADES.repeated ?? [], cgpa: GRADES.cgpa } : null, state, marked, gpa, track: TRACK };
     const link = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(copy)], { type: "application/json" })), download: "my-degree-plan.json" });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
@@ -1014,7 +1090,7 @@
 
   function review() {
     const { audit, facts, backup } = found;
-    const plan = D.build(window.REQUIREMENTS, DATA, audit, backup?.marked ?? []);
+    const plan = D.build(window.REQUIREMENTS, DATA, audit, backup?.marked ?? [], { track: wishNew });
     const part = (status) => { const list = audit.courses.filter((c) => (c.status === "done") === (status === "done")); return { courses: list.length, hours: list.reduce((n, c) => n + c.hours, 0) }; };
     const done = part("done");
     const now = part("now");
@@ -1030,6 +1106,8 @@
       off.map(([name, mine, theirs]) => h("p", { class: "alert" }, `Your audit lists ${theirs.courses} ${name} classes (${hrs(theirs.hours)}), but this found ${mine.courses} (${hrs(mine.hours)}). You can still use it, but check My Classes afterward.`)),
       facts?.taken && !off.length ? h("p", { class: "good-note" }, "These class counts match your audit.") : null,
       backup ? h("p", null, "This replaces the plan saved in this browser.") : [
+        h("div", { class: "wish" }, h("label", { for: "wish" }, specName(audit) ? `Your Audit Says ${specName(audit)}. Still Want It?` : "Which Specialization Do You Want?"),
+          specSelect("wish", audit, wishNew, (v) => { wishNew = v; render("wish"); }), specNotes(audit, wishNew, plan)),
         box("grades", "Keep my grades for the GPA calculator"),
         planned() ? box("plan", "Keep the plan I already made") : null],
       h("div", { class: "btns" },
@@ -1042,7 +1120,7 @@
     return [
       hero(NEW ? "Plan Your CSE Degree" : "Your Audit", NEW ? "See what you still need, which classes have seats, and when you could graduate." : "Add a new audit when your classes change, or save a copy of your plan."),
       h("div", { class: "wrap page audit" },
-        h("div", null, found ? review() : picker(),
+        h("div", null, found ? review() : picker(), NEW || found ? null : specCard(),
           h("p", { class: "private" }, h("b", null, "Your Audit Stays With You. "), "It's read inside this browser and never uploaded. Your name and student ID aren't saved."),
           NEW ? h("div", { class: "btns" },
             h("button", { class: "btn", onclick: () => store({ audit: D.SAMPLE, grades: { repeated: [] } }, false) }, "Try a Made-Up Student"),
@@ -1051,7 +1129,7 @@
           h("h2", null, "How It Works"),
           h("ol", { class: "steps" },
             step(1, "Save Your Audit", "Open your degree audit on OSU's website and save the report as a PDF."),
-            step(2, "Add It Here", "The planner reads your classes and works out what's left."),
+            step(2, "Add It Here", "The planner reads your classes and works out what's left. You can also keep, change or drop your specialization."),
             step(3, "Come Back Anytime", "Your plan is saved in this browser, so you won't need the PDF again until your classes change.")),
           h("p", { class: "soft" }, "Made for the BS in Computer Science and Engineering at the Columbus campus."),
           NEW ? null : h("section", { class: "card keep" },
@@ -1106,8 +1184,9 @@
   addEventListener("hashchange", () => {
     render();
     if (ui.toDetail && tab() === "left") document.getElementById("detail").scrollIntoView({ block: "start" });
+    else if (ui.toSpec && tab() === "audit") { document.getElementById("spec")?.scrollIntoView({ block: "start" }); document.querySelector("#spec h2")?.focus({ preventScroll: true }); }
     else scrollTo(0, 0);
-    ui.toDetail = false;
+    ui.toDetail = ui.toSpec = false;
   });
   document.body.classList.toggle("fresh", NEW);
   render();

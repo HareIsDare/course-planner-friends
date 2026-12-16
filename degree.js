@@ -76,7 +76,21 @@ window.DEGREE = (() => {
     return best.flatMap(({ key, set }) => set.map((s) => `${key}|${s.id}`));
   }
 
-  function build(REQ, DATA, AUDIT, marked = []) {
+  // The specialization to plan for: the student's own choice, or the one on their audit.
+  const letters = (s) => s.toLowerCase().replace(/&|\band\b/g, "").replace(/[^a-z]/g, "");
+  function specOf(REQ, AUDIT, choice) {
+    if (choice === "none") return null;
+    if (choice) return REQ.specializations.find((s) => s.id === choice) ?? null;
+    if (!AUDIT.spec?.name) return null;
+    const known = REQ.specializations.find((s) => letters(s.name) === letters(AUDIT.spec.name));
+    return { id: known?.id, name: AUDIT.spec.name, requires: [...new Set([...(known?.requires ?? []), ...(AUDIT.spec.needs ?? [])])], pick: known?.pick ?? [] };
+  }
+  const specCodes = (spec) => new Set(spec ? [...spec.requires, ...spec.pick.flatMap((g) => g.from)] : []);
+
+  // opts.track is the specialization the student chose. opts.keep is a plan to change as little as possible.
+  function build(REQ, DATA, AUDIT, marked = [], opts = {}) {
+    const spec = specOf(REQ, AUDIT, opts.track);
+    const inSpec = specCodes(spec);
     const away = AUDIT.away ?? {};
     const courses = AUDIT.courses.map((c) => ({ ...c, hint: c.fills, fills: null }));
     const done = [];
@@ -100,7 +114,7 @@ window.DEGREE = (() => {
       if (marked.includes(r.id)) { results.set(r, { list: [], need: 0, marked: true }); continue; }
       const hinted = courses.filter((c) => !c.fills && c.hint === r.id);
       if (step(r) === 1) {
-        const list = want(r, [...r.options, ...(r.also ?? [])]).slice(0, 1);
+        const list = want(r, [...r.options.filter((o) => inSpec.has(o)), ...r.options, ...(r.also ?? [])]).slice(0, 1);
         settle(r, list, list.length ? 0 : r.hours);
       } else if (r.kind === "ge") {
         const list = hinted.length ? hinted : want(r, r.options).slice(0, 1);
@@ -111,7 +125,7 @@ window.DEGREE = (() => {
         settle(r, hinted, full ? 0 : hinted.length ? 3 : r.hours);
       } else {
         const fits = r.kind === "cse-elective"
-          ? courses.filter((c) => !c.fills && /^CSE [345]\d{3}/.test(c.code) && !REQ.cseElectiveExclude.includes(base(c.code)))
+          ? courses.filter((c) => !c.fills && /^CSE [345]\d{3}/.test(c.code) && (inSpec.has(base(c.code)) || !REQ.cseElectiveExclude.includes(base(c.code))))
           : want(r, r.options);
         const list = [];
         for (const c of [...hinted, ...fits]) if (!list.includes(c) && total(list) < r.hours) list.push(c);
@@ -135,12 +149,10 @@ window.DEGREE = (() => {
       } else if (r.kind && x.list.length) {
         entry.note = `You have ${x.list.map((c) => c.code).join(" and ")} so far. ${r.note ?? ""}`.trim();
       }
-      if (AUDIT.spec?.needs?.length) {
-        const named = r.options.filter((o) => AUDIT.spec.needs.includes(o));
-        if (named.length && r.options.length > 1) {
-          entry.prefer = named[0];
-          entry.note = `${entry.note ?? ""} Your audit's specialization, ${AUDIT.spec.name}, asks for ${named.join(" and ")}.`.trim();
-        }
+      const named = spec && !r.kind && r.options.length > 1 ? r.options.find((o) => spec.requires.includes(o)) : null;
+      if (named) {
+        entry.prefer = entry.named = named;
+        entry.note = `Your specialization, ${spec.name}, needs ${named}.`;
       }
       left.push(entry);
     }
@@ -162,6 +174,35 @@ window.DEGREE = (() => {
     courses.forEach((c) => learn(c.code, c));
     for (const r of done) if (r.main) r.courses.length ? r.courses.forEach((c) => learn(r.main, c)) : learn(r.main);
 
+    // ---------- Specialization ----------
+    const single = left.filter((r) => !r.kind);
+    const choiceOf = (r) => r.prefer ?? r.options[0];
+    const planned = new Set([...have, ...now.keys(), ...single.filter((r) => r.id !== "capstone").map(choiceOf)]);
+    const reachable = (code) => (REQ.prereqs[code]?.before ?? []).every((g) => g.some((c) => planned.has(c)));
+    const capstone = single.find((r) => r.id === "capstone");
+    if (capstone && !reachable(choiceOf(capstone))) capstone.prefer = capstone.options.find(reachable) ?? capstone.options[0];
+    const wants = [];
+    if (spec) {
+      const got = (c) => have.has(c) || now.has(c);
+      wants.push(...spec.requires.filter((c) => !got(c) && !single.some((r) => choiceOf(r) === c)));
+      wants.forEach((c) => planned.add(c));
+      const used = new Set();
+      const offered = (code) => Object.values(DATA.terms).some((t) => Object.keys(t.courses).some((k) => base(k) === code));
+      for (const g of spec.pick) {
+        let need = g.n;
+        for (const c of g.from) if (need && got(c) && !used.has(c)) { used.add(c); need--; }
+        const score = (c) => (REQ.prereqs[c] && reachable(c) ? 0 : 2) + (offered(c) ? 0 : 1);
+        const ways = g.from.filter((c) => !got(c) && !used.has(c) && !wants.includes(c) && !REQ.cseElectiveExclude.includes(c));
+        // A class the student already planned comes before a new suggestion.
+        const mine = new Set(Object.values(opts.keep?.slots ?? {}).map((v) => v.course && base(v.course)));
+        for (const c of ways.sort((a, b) => mine.has(b) - mine.has(a) || score(a) - score(b)).slice(0, need)) { used.add(c); wants.push(c); }
+      }
+    }
+    const tech = left.find((r) => r.kind === "cse-elective");
+    // Classes the specialization needs that don't fit in the CSE elective hours still open.
+    const spill = wants.splice(tech?.slots.length ?? 0);
+    if (tech && spec && inSpec.size) tech.note = `${specText(spec)} ${tech.note}`;
+
     // ---------- Suggested plan ----------
     const posted = Object.keys(DATA.terms).sort();
     const slots = left.flatMap((r) => r.slots.map((s) => ({ s, r })));
@@ -169,7 +210,8 @@ window.DEGREE = (() => {
     const plan = {};
     let picks = {};
     let terms;
-    if (AUDIT.suggested) {
+    let keep = opts.keep;
+    if (AUDIT.suggested && !keep) {
       const regular = termsFrom(first, 40).filter((t) => !isSummer(t));
       const free = regular.filter((t) => !away[t]);
       for (const { s, r } of slots) {
@@ -177,20 +219,49 @@ window.DEGREE = (() => {
         plan[s.id] = { course: r.options.length === 1 ? r.options[0] : course, term: free[regular.indexOf(term)] ?? term };
       }
       picks = JSON.parse(JSON.stringify(AUDIT.suggested.picks));
-    } else {
-      const queue = slots.map(({ s, r }) => ({ s, r, course: s.course ?? (r.kind ? null : r.prefer ?? r.options[0]) })).sort((a, b) => a.r.rank - b.r.rank);
+      if (opts.track && opts.track !== "none") keep = { slots: JSON.parse(JSON.stringify(plan)), picks };
+    }
+    if (!AUDIT.suggested || keep) {
+      const queue = slots.map(({ s, r }) => ({ s, r, course: s.course ?? (r.kind ? null : choiceOf(r)) })).sort((a, b) => a.r.rank - b.r.rank);
+      const old = keep?.slots ?? {};
+      for (const x of queue) {
+        const was = old[x.s.id]?.course;
+        if (!was || have.has(base(was)) || now.has(base(was))) continue;
+        const stays = old[x.s.id].term === first || inSpec.has(base(was)) || !keep.drop?.has(base(was));
+        if (x.r.kind ? stays : stays && !x.r.named && x.r.options.includes(base(was)) && (x.r.id !== "capstone" || reachable(base(was)))) x.course = was;
+      }
+      const open = queue.filter((x) => x.r === tech && !wants.includes(x.course && base(x.course)));
+      const late = (x) => old[x.s.id]?.term ?? "";
+      open.sort((a, b) => Boolean(a.course) - Boolean(b.course) || (keep ? (late(a) < late(b) ? 1 : -1) : 0));
+      for (const c of wants) if (!queue.some((x) => x.course && base(x.course) === c)) open.shift().course = c;
+      const can = new Set([...have, ...now.keys(), ...queue.filter((x) => x.course).flatMap((x) => [x.course, base(x.course)])]);
+      const possible = (g) => g.some((c) => can.has(c));
+      // How many classes in a plan come before something they need.
+      const early = (p) => slots.reduce((n, { s }) => {
+        const v = p[s.id];
+        const rule = v?.course && (REQ.prereqs[v.course] ?? REQ.prereqs[base(v.course)]);
+        const by = (c, same) => have.has(c) || (now.has(c) && (same || now.get(c) < v.term)) || Object.values(p).some((o) => o.course && base(o.course) === c && (same ? o.term <= v.term : o.term < v.term));
+        return rule ? n + [...(rule.before ?? []).map((g) => [g, false]), ...(rule.with ?? []).map((g) => [g, true])].filter(([g, same]) => possible(g) && !g.some((c) => by(c, same))).length : n;
+      }, 0);
+      const swapped = keep && slots.every(({ s }) => old[s.id]) ? Object.fromEntries(queue.map((x) => [x.s.id, { course: x.course, term: old[x.s.id].term }])) : null;
+      const simple = swapped && early(swapped) <= early(old);
+      // The coming semester stays put, so nothing already scheduled gets moved.
+      const fixed = new Map(keep ? queue.filter((x) => old[x.s.id]?.term === first).map((x) => [x.s.id, first]) : []);
       const isCse = (x) => x.r.kind === "cse-elective" || /^CSE/.test(x.course ?? "");
       const free = termsFrom(first, 60).filter((t) => !isSummer(t) && !away[t]);
       const end = free[free.length - 1];
       const arrange = (most, mostCse) => {
-        const waiting = [...queue];
+        const waiting = queue.filter((x) => !fixed.has(x.s.id));
         const placed = new Map();
         const plan = {};
+        let settled = 0;
+        for (const x of queue.filter((q) => fixed.has(q.s.id))) { plan[x.s.id] = { course: x.course, term: first }; settled += x.s.hours; if (x.course) { placed.set(x.course, first); placed.set(base(x.course), first); } }
         let count = 0;
         let earned = total(courses.filter((c) => c.status === "done"));
         for (const t of free) {
           if (!waiting.length) break;
           count++;
+          if (t === first && keep) { earned += settled; continue; }
           const taking = courses.filter((c) => c.status !== "done" && termCode(c.term) === t);
           let hours = total(taking);
           let cse = taking.filter((c) => c.code.startsWith("CSE")).length;
@@ -202,7 +273,7 @@ window.DEGREE = (() => {
             if (x.r.after && !x.r.after.every(before)) return false;
             if (x.course && DATA.terms[t] && !Object.keys(DATA.terms[t].courses).some((k) => k === x.course || base(k) === x.course)) return false;
             const rule = REQ.prereqs[x.course];
-            return !rule || ((rule.before ?? []).every((g) => g.some(before)) && (rule.with ?? []).every((g) => g.some(same)));
+            return !rule || ((rule.before ?? []).every((g) => !possible(g) || g.some(before)) && (rule.with ?? []).every((g) => !possible(g) || g.some(same)));
           };
           let here = 0;
           for (;;) {
@@ -210,7 +281,7 @@ window.DEGREE = (() => {
             if (i < 0) break;
             const [x] = waiting.splice(i, 1);
             plan[x.s.id] = { course: x.course, term: t };
-            if (x.course) placed.set(x.course, t);
+            if (x.course) { placed.set(x.course, t); placed.set(base(x.course), t); }
             hours += x.s.hours;
             here += x.s.hours;
             if (isCse(x)) cse++;
@@ -221,9 +292,14 @@ window.DEGREE = (() => {
         return { plan, count };
       };
       // A heavier semester is only worth it when it saves a whole one.
-      const tries = [[16, 3], [16, 4], [17, 3], [17, 4]].map(([most, mostCse]) => arrange(most, mostCse));
-      Object.assign(plan, tries.reduce((a, b) => (b.count < a.count ? b : a)).plan);
-      if (first && DATA.terms[first]) {
+      if (simple) Object.assign(plan, swapped);
+      const tries = simple ? [] : [[16, 3], [16, 4], [17, 3], [17, 4]].map(([most, mostCse]) => arrange(most, mostCse));
+      if (!simple) Object.assign(plan, tries.reduce((a, b) => (b.count < a.count ? b : a)).plan);
+      if (keep) {
+        const gone = new Set(queue.filter((x) => old[x.s.id]?.course && old[x.s.id].course !== x.course).map((x) => base(old[x.s.id].course)));
+        queue.forEach((x) => x.course && gone.delete(base(x.course)));
+        picks = Object.fromEntries(Object.entries(keep.picks ?? {}).map(([t, list]) => [t, list.filter((p) => !gone.has(base(p.split("|")[0])))]));
+      } else if (first && DATA.terms[first]) {
         const codes = slots.map(({ s }) => plan[s.id]).filter((v) => v.term === first && v.course).map((v) => v.course);
         picks = { [first]: pickTimes(codes, DATA.terms[first].courses) };
       }
@@ -231,7 +307,13 @@ window.DEGREE = (() => {
     const lastUsed = Object.values(plan).map((v) => v.term).sort().pop() ?? first;
     terms = termsFrom(first, 60);
     terms = terms.slice(0, Math.max(9, terms.indexOf(lastUsed) + (AUDIT.suggested ? 1 : 4)));
-    return { left, done, courses, have, now, away, plan, picks, terms: terms.map((code) => ({ code, name: termName(code) })) };
+    return { left, done, courses, have, now, away, plan, picks, spec, inSpec, spill, terms: terms.map((code) => ({ code, name: termName(code) })) };
+  }
+
+  const join = (items, word) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items[items.length - 1]}`);
+  function specText(spec) {
+    const picks = spec.pick.map((g) => `${g.n} of ${join(g.from, "or")}`);
+    return `${spec.name} needs ${[spec.requires.length ? join(spec.requires, "and") : "", ...picks].filter(Boolean).join(", plus ")}.`;
   }
 
   // A made-up student, for anyone who wants to look around first.
@@ -248,5 +330,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, termCode, termName, base, SAMPLE };
+  return { build, specOf, specCodes, specText, termCode, termName, base, SAMPLE };
 })();

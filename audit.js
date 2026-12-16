@@ -281,7 +281,7 @@ window.AUDIT_READER = (() => {
   function readBackup(text) {
     let b;
     try { b = JSON.parse(text); } catch { throw new AuditError("That backup file is damaged and can't be opened."); }
-    if (b?.kind !== "degree-planner-backup" || !Array.isArray(b.audit?.courses) || !b.audit.courses.every(okCourse) || !(b.grades?.repeated ?? []).every(okCourse)) {
+    if (b?.kind !== "degree-planner-backup" || !Array.isArray(b.audit?.courses) || !b.audit.courses.every(okCourse) || !(b.grades?.repeated ?? []).every(okCourse) || (b.track !== undefined && !isText(b.track, 20))) {
       throw new AuditError("That isn't a backup from this planner.");
     }
     return { audit: b.audit, grades: b.grades, backup: b };
