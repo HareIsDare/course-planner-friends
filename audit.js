@@ -163,7 +163,14 @@ window.AUDIT_READER = (() => {
         y = line.y;
       }
     }
-    return rows;
+    // Transfer credit also names the class at the other college. Only Ohio State's own code counts here.
+    for (const r of rows) { r.moved = /Transferred from /.test(r.main); r.main = r.main.replace(/\s*Transferred from .*$/, ""); }
+    return rows.filter((r) => r.main || !r.moved);
+  }
+  // Transfer credit is listed under the semester it arrived, which isn't when it was taken.
+  function termOf(r) {
+    const when = /(Spring|Summer|Autumn) ?['’]?(\d{2})$/.exec(r.term);
+    return r.moved || /^#?K/.test(r.grade) ? "Transfer Credit" : when ? `${when[1]} 20${when[2]}` : "Before Ohio State";
   }
 
   const FILLS = [
@@ -174,13 +181,15 @@ window.AUDIT_READER = (() => {
   ];
   const THEMES = ["Lived Environments", "Origins and Evolution", "Health and Well-being", "Migration, Mobility, and Immobility", "Number, Nature, Mind", "Sustainability", "Traditions, Cultures, & Transformations"];
   const letters = (s) => s.toLowerCase().replace(/&|\band\b/g, "").replace(/[^a-z]/g, "");
-  const COURSE = /(?:^|\(through\s+|[,;]\s+)([A-Z][A-Z&]{1,9}) (\d{4}(?:\.\d{1,2})?[A-Z]{0,2}) (.*?) ?\((\d+(?:\.\d+)?) hours?\b/g;
+  const COURSE = /(?:^|\(through\s+|[,;]\s+)([A-Z][A-Z&]{1,9}) (\d{4}(?:\.\d{1,2})?[A-Z]{0,2}|SPL|[GST]\d{3}(?:\.\d{1,2})?) (.*?) ?\((\d+(?:\.\d+)?) hours?\b/g;
   const FAILED = /^#?K?(E|EN|EU|NP|U|W|I)$/;
 
   // ---------- Majors other than CSE ----------
   // Their rules aren't in this planner, so it goes by what the audit itself says is left.
   const MAJORS = /comput|\bmath|physics|engineering|welding|aviation/i;
   const GE_OTHER = [...FILLS.slice(0, 8), [/^Math(ematical)? and Quantitative|^Mathematical/i, "ge-math"], [/^Natural Science/i, "ge-science"], [/^GE Reflection/i, "ge-reflect"]];
+  // Goes up when audits saved by an older version of this page should be added again.
+  const READER = 2;
   const NOT_CLASSES = /\bCheck\b|Residency|\bGPA\b|Transfer Credit|Total .*Hours|^ORC /i;
 
   function programOf(rows) {
@@ -233,9 +242,10 @@ window.AUDIT_READER = (() => {
       const node = {
         title, kids: [], taken, through: /\(through /.test(r.main),
         left: taken.length ? 0 : count("remaining") || (/\bremaining$/i.test(r.main) ? 1 : 0),
+        has: count("taken") + count("in progress"),
         other: /Milestones: \([^)]*remaining/.test(r.main),
         hours: Number(/\(([\d.]+) hours?\)(?! enrolled)/.exec(r.main)?.[1] ?? 0) || undefined,
-        when: /(Spring|Summer|Autumn) ?['’]?(\d{2})$/.exec(r.term),
+        term: termOf(r),
       };
       stack = stack.slice(0, r.depth);
       const parent = stack.filter(Boolean).pop() ?? section;
@@ -245,20 +255,35 @@ window.AUDIT_READER = (() => {
     return sections.filter((s) => !s.skip);
   }
 
+  // Some majors list every track, but the totals above them only count one. That's the track to follow.
+  function branchOf(n, open) {
+    if (open.length < 2 || !open.every((k) => k.kids.length)) return null;
+    const exact = open.filter((k) => k.left === n.left);
+    if (exact.length === 1) return exact[0];
+    if (n.left < 3) return null;
+    return [...(exact.length ? exact : open)].sort((a, b) => b.has - a.has || a.left - b.left)[0];
+  }
+
   function readNeeds(rows, program, oldGE) {
     const needs = [];
     const met = new Map();
     const ge = new Set();
+    const geDone = new Set();
     const checks = new Set();
-    const shortName = (t) => t.replace(/^[A-Z&]{2,10} \d{4}\S*\s+(?=\S)(?!or\b|and\b)/, "").split(" - ")[0].replace(/[:,]$/, "").trim();
+    const tracks = [];
+    const shortName = (t) => {
+      const s = t.replace(/^[A-Z&]{2,10} \d{4}\S*\s+(?=\S)(?!or\b|and\b)/, "").split(" - ")[0].replace(/\s*[-:]\s*(choose|take|pick|select|courses taken)\b.*$/i, "").replace(/[:,]$/, "").trim();
+      return /^[A-Z ]{6,}$/.test(s) ? s.toLowerCase().replace(/\b[a-z]/g, (x) => x.toUpperCase()) : s;
+    };
     const geOf = (n, inGE) => (inGE && !oldGE ? GE_OTHER.find(([re]) => re.test(n.title))?.[1] : null);
     const deep = (n) => [n, ...n.kids.flatMap(deep)];
     let want = 0;
     let got = 0;
     for (const s of outline(rows)) {
-      if (/Unmatched|General Graduation/i.test(s.title)) continue;
+      if (/Unmatched|General Graduation|A Maximum Of|Approved Hours/i.test(s.title)) continue;
       const inGE = /General Education/i.test(s.title);
-      const name = inGE ? "General Education Extras" : program;
+      const name = inGE ? "General Education Extras" : /Language|Civic Literacy/i.test(s.title) ? "College and State Requirements" : program;
+      const trail = [];
       const emit = (n, group, count, all) => {
         const from = all ? deep(n).filter((x) => !x.taken.length) : [n];
         const found = from.map((x) => codesIn(x.title));
@@ -266,25 +291,32 @@ window.AUDIT_READER = (() => {
         const ways = all ? [...new Set(n.kids.filter((k) => k.left).map((k) => shortName(k.title)))].slice(0, 6) : [];
         got += count;
         needs.push({
-          group, name: shortName(n.title) || group, n: count, hours: n.hours,
+          group, name: shortName(n.title) || group, n: count, hours: n.hours, path: (trail.length ? trail : [n.title]).join(" > ").slice(-600),
           codes: [...new Set(found.flatMap((f) => f.codes))], ranges: found.flatMap((f) => f.ranges),
           note: ways.length > 1 ? `Your audit gives more than one way to finish this: ${ways.join("; ")}.` : long ? `Your audit says: ${long}.` : undefined,
         });
       };
-      const walk = (n, group, parent) => {
+      const walk = (n, group, parent) => { trail.push(n.title); step(n, group, parent); trail.pop(); };
+      const step = (n, group, parent) => {
         if (NOT_CLASSES.test(n.title)) return;
         const id = geOf(n, inGE);
-        if (id) { if (n.left) ge.add(id); got += n.left; return; }
+        if (id) { (n.left ? ge : geDone).add(id); got += n.left; return; }
         for (const m of n.taken) {
           const label = n.through ? shortName(n.title) : parent ? shortName(parent.title) : shortName(n.title);
           const key = `${group}|${label}`;
           if (!met.has(key)) met.set(key, { group, name: label, codes: [] });
-          met.get(key).codes.push(`${m[1]} ${m[2]}|${n.when ? `${n.when[1]} 20${n.when[2]}` : "Before Ohio State"}`);
+          met.get(key).codes.push(`${m[1]} ${m[2]}|${n.term}`);
         }
         if (!n.left && n.other && !n.kids.length) checks.add(shortName(n.title));
         const open = n.kids.filter((k) => k.left && !NOT_CLASSES.test(k.title));
         const sum = open.reduce((t, k) => t + k.left, 0);
         const known = inGE && deep(n).some((k) => k !== n && geOf(k, inGE));
+        const one = !known && sum > n.left ? branchOf(n, open) : null;
+        if (one) {
+          tracks.push({ name: shortName(one.title), others: open.filter((k) => k !== one).map((k) => shortName(k.title)) });
+          n.kids.filter((k) => k === one || !open.includes(k)).forEach((k) => walk(k, group, n));
+          return;
+        }
         if (n.left && !known && (!open.length || sum > n.left)) {
           emit(n, group, n.left, open.length > 0);
           n.kids.filter((k) => !k.left || k.taken.length).forEach((k) => walk(k, group, n));
@@ -295,8 +327,10 @@ window.AUDIT_READER = (() => {
       };
       want += s.left ?? 0;
       for (const n of s.kids) walk(n, n.kids.length ? shortName(n.title) : name, null);
+      // Some requirements are only a heading and a count, with no lines under them.
+      if (s.left && !s.kids.length) emit({ title: s.title.replace(/^General (?=World|Foreign)/, "").replace(/ Requirement$/, ""), kids: [], taken: [] }, name, s.left, false);
     }
-    return { needs, met: [...met.values()], ge: [...ge], checks: [...checks], want, got };
+    return { needs, met: [...met.values()], ge: [...ge], geDone: [...geDone].filter((id) => !ge.has(id)), checks: [...checks], tracks, want, got };
   }
 
   function totals(rows) {
@@ -337,6 +371,7 @@ window.AUDIT_READER = (() => {
     const oldGE = !/New General Education/i.test(text);
 
     const found = new Map();
+    const seen = new Map();
     const repeated = [];
     const spec = { name: "", needs: [] };
     let section = "";
@@ -358,12 +393,12 @@ window.AUDIT_READER = (() => {
       }
 
       if (!r.term && !r.grade) continue;
-      const when = /(Spring|Summer|Autumn) ?['’]?(\d{2})$/.exec(r.term);
-      const term = when ? `${when[1]} 20${when[2]}` : "Before Ohio State";
+      const term = termOf(r);
       const going = /\(In[ -]Progress\)/i.test(r.main) || !r.grade;
       const unmatched = /Unmatched/.test(section);
       for (const m of r.main.matchAll(COURSE)) {
-        const course = { code: `${m[1]} ${m[2]}`, title: m[3].replace(/[:,]$/, ""), hours: Number(m[4]), term, status: going ? "in-progress" : "done" };
+        const loose = !/^\d/.test(m[2]);
+        const course = { code: `${m[1]} ${m[2]}`, title: loose ? "Transfer Credit With No Ohio State Match" : m[3].replace(/[:,]$/, ""), hours: Number(m[4]), term, status: going ? "in-progress" : "done" };
         if (!going) course.grade = r.grade.replace(/\s/g, "");
         if (unmatched) {
           const dropped = /does not apply/i.test(r.main);
@@ -372,7 +407,9 @@ window.AUDIT_READER = (() => {
             continue;
           }
         }
-        const key = `${course.code}|${term}`;
+        // Unmatched transfer credit can repeat the same code, so each line in a section counts by itself.
+        let key = `${course.code}|${term}`;
+        if (loose) { const same = `${section}|${key}`; seen.set(same, (seen.get(same) ?? 0) + 1); key += `|${seen.get(same)}`; }
         const known = found.get(key) ?? course;
         found.set(key, known);
         const fill = (cse || /General Education/i.test(section)) && fillers.find(([re]) => path.some((p) => re.test(p ?? "")));
@@ -392,8 +429,13 @@ window.AUDIT_READER = (() => {
       facts.open = { want, got };
       // Every engineering audit lists the total hours for each major, so use the one that matches.
       const hours = new Map(rows.map((r) => /^(.+?) - ([\d.]+) Hours\b/.exec(r.main)).filter(Boolean).map((m) => [letters(m[1]), Number(m[2])]));
-      audit.degreeHours = hours.get(letters(program));
+      audit.degreeHours = hours.get(letters(program)) ?? (Number(rows.map((r) => /^(\d{3}) Total Degree Hours \(/.exec(r.main)?.[1]).find(Boolean)) || undefined);
+      audit.reader = READER;
     }
+    // Some audits count a class without ever naming it, which is common with transfer credit.
+    const done = courses.filter((c) => c.status === "done");
+    const gap = { courses: (facts.taken?.courses ?? 0) - done.length, hours: (facts.taken?.hours ?? 0) - done.reduce((n, c) => n + c.hours, 0) };
+    if (gap.courses > 0 && gap.hours > 0) audit.unlisted = gap;
     if (cse && spec.name && spec.needs.length) audit.spec = { name: spec.name, needs: [...new Set(spec.needs)] };
     return { audit, grades: { repeated, cgpa: facts.cgpa }, facts };
   }
@@ -415,10 +457,11 @@ window.AUDIT_READER = (() => {
   const isText = (v, max = 200) => typeof v === "string" && v.length <= max;
   const okCourse = (c) => c && isText(c.code, 30) && isText(c.title) && isText(c.term, 40) && Number.isFinite(c.hours) && (c.grade === undefined || isText(c.grade, 8));
   const isList = (v, ok, max = 400) => v === undefined || (Array.isArray(v) && v.length <= max && v.every(ok));
-  const okNeed = (n) => n && isText(n.group, 400) && isText(n.name, 400) && Number.isInteger(n.n) && n.n > 0 && n.n < 60 && (n.hours === undefined || Number.isFinite(n.hours)) && (n.note === undefined || isText(n.note, 3000))
+  const okNeed = (n) => n && isText(n.group, 400) && isText(n.name, 400) && Number.isInteger(n.n) && n.n > 0 && n.n < 60 && (n.hours === undefined || Number.isFinite(n.hours)) && (n.note === undefined || isText(n.note, 3000)) && (n.path === undefined || isText(n.path, 600))
     && Array.isArray(n.codes) && n.codes.every((c) => isText(c, 30)) && Array.isArray(n.ranges) && n.ranges.every((x) => x && isText(x.subject, 12) && Number.isFinite(x.from) && Number.isFinite(x.to));
   const okMet = (m) => m && isText(m.group, 400) && isText(m.name, 400) && Array.isArray(m.codes) && m.codes.every((c) => isText(c, 80));
-  const okOther = (a) => isList(a.needs, okNeed) && (a.needs === undefined || (Array.isArray(a.met) && a.met.every(okMet) && Array.isArray(a.ge) && a.ge.every((x) => isText(x, 20)))) && isList(a.checks, (c) => isText(c, 400));
+  const okOther = (a) => isList(a.needs, okNeed) && (a.needs === undefined || (Array.isArray(a.met) && a.met.every(okMet) && Array.isArray(a.ge) && a.ge.every((x) => isText(x, 20)))) && isList(a.checks, (c) => isText(c, 400)) && isList(a.geDone, (x) => isText(x, 20)) && (a.unlisted === undefined || (Number.isFinite(a.unlisted.courses) && Number.isFinite(a.unlisted.hours)))
+    && isList(a.tracks, (t) => t && isText(t.name, 400) && Array.isArray(t.others) && t.others.every((x) => isText(x, 400)));
   function readBackup(text) {
     let b;
     try { b = JSON.parse(text); } catch { throw new AuditError("That backup file is damaged and can't be opened."); }
@@ -428,5 +471,5 @@ window.AUDIT_READER = (() => {
     return { audit: b.audit, grades: b.grades, backup: b };
   }
 
-  return { read, AuditError };
+  return { read, AuditError, READER };
 })();

@@ -129,6 +129,69 @@ window.REQUIREMENTS = {
       "note": "Some majors include this in the capstone, so ask your advisor if you need a separate class.",
       "slots": [{ "id": "s-reflect", "hours": 1 }] }
   ],
+  "published": [
+    { "major": ".", "lists": [
+      { "name": "Civic Literacy", "overlay": true, "rank": 5, "options": ["CIVICLL 2110", "HISTORY 2003", "PHILOS 2490", "POLITSC 1166", "CLAS 2207", "AFAMAST 2006", "COMPSTD 2006", "WGSST 2006", "ENGLISH 2195"],
+        "note": "This one is for students who graduate in Spring 2030 or later. These classes also count for General Education, so one class can cover both for most majors." },
+      { "name": "World Language|Foreign Language", "hours": 4, "rank": 3, "closed": true, "options": [],
+        "note": "Arts and Sciences majors finish this by taking one language through the third class (1103), or by testing out or getting a waiver. If you know a language or took one in high school, ask your advisor about a placement test before you sign up." }] },
+    { "major": "^Math", "url": "https://math.osu.edu/undergrad/current-majors/requirements", "lists": [
+      { "name": "^Statistics Option", "options": ["MATH 4530", "STAT 4201"] },
+      { "name": "^Calculus Option", "options": ["MATH 2153"] },
+      { "name": "^Linear Algebra Option", "options": ["MATH 2568"] },
+      { "name": "General Chemistry 1|^Chemistry Prerequisite$", "options": ["CHEM 1210"] },
+      { "name": "General Chemistry 2", "options": ["CHEM 1220"] },
+      { "in": "Applied Math Prereq", "name": "Programming", "options": ["CSE 1222", "CSE 1223", "CSE 1224"] },
+      { "name": "Chemistry Electives", "options": ["CHEM 2210", "CHEM 4300", "CHEM 4310"] },
+      { "name": "^Applied Math \\((Physics|Chemistry)\\)$", "options": ["MATH 3607", "MATH 4552", "MATH 4556"] },
+      { "in": "Applied Math", "name": "Elective", "options": ["MATH 4551", "MATH 4350", "MATH 5101", "MATH 5102", "MATH 4547", "MATH 4548", "MATH 4578", "MATH 5756", "MATH 5757", "MATH 5451", "MATH 3607", "MATH 4552", "MATH 4556"] },
+      { "in": "Theoretical", "name": "Elective", "options": ["MATH 3350", "MATH 3589", "MATH 3607", "MATH 3618", "MATH 4350", "MATH 4504", "MATH 4507", "MATH 4551", "MATH 4552", "MATH 4556", "MATH 4557", "MATH 4570", "MATH 4573", "MATH 4575", "MATH 4578", "MATH 5001", "MATH 5051", "MATH 5101", "MATH 5102", "MATH 5451", "MATH 5601", "MATH 5602", "MATH 5603", "MATH 5632", "MATH 5702", "MATH 5756", "MATH 5757", "MATH 5801"] },
+      { "in": "Biology", "name": "Elective", "options": ["MATH 4350", "MATH 4551", "MATH 4552", "MATH 5101", "MATH 5102", "MATH 4547", "MATH 4580", "MATH 5421", "MATH 3607", "MATH 4556", "MATH 4557", "BIOCHEM 4511", "EEOB 3310", "EEOB 3420", "EEOB 4520", "CHEM 2510", "MOLGEN 5601"] },
+      { "in": "Biology", "name": "^Applied Math", "options": ["MATH 3607", "MATH 4556", "MATH 4557"] }] },
+    { "major": "^Physics", "url": "https://physics.osu.edu/physics-major-requirements-autumn-2024-present", "lists": [
+      { "name": "Third.*Lab|Additional.*Lab", "options": ["PHYSICS 4700", "PHYSICS 5680", "PHYSICS 5810"] },
+      { "name": "Physics Elective", "options": ["PHYSICS 3470", "PHYSICS 5300", "PHYSICS 5501", "PHYSICS 5600", "PHYSICS 4700", "PHYSICS 5680", "PHYSICS 5810"] },
+      { "name": "Differential Equation", "options": ["MATH 2415", "MATH 2255", "MATH 2174"] },
+      { "name": "Programming", "options": ["CSE 1222", "CSE 1223", "CSE 1224"] },
+      { "name": "Career Elective", "options": [], "note": "Career electives are graded classes numbered 2000 or higher that your major doesn't already require. They can come from outside physics." }] },
+    { "major": "^Engineering Physics", "url": "https://advising.engineering.osu.edu/media/document/2026-10-19/eng_phy_curriculum_sheet_26_27_math1151.pdf", "lists": [
+      { "name": "Physics Elective", "options": ["PHYSICS 3470", "PHYSICS 5501", "PHYSICS 5300", "PHYSICS 5600", "PHYSICS 5680", "PHYSICS 5810"] }] },
+    { "major": "^Mechanical", "url": "https://mae.osu.edu/undergraduate/mechanical-engineering-0/mechanical-engineering-technical-electives", "lists": [
+      { "in": "Elective", "name": "^Design\\b", "options": ["MECHENG 5144", "MECHENG 5162", "MECHENG 5240", "MECHENG 5372", "MECHENG 5374", "MECHENG 5512", "MECHENG 5680", "MECHENG 5682", "MECHENG 5686", "MECHENG 5751"] },
+      { "in": "Elective", "name": "^Computational\\b", "options": ["MECHENG 5030", "MECHENG 5134", "MECHENG 5139", "MECHENG 5339", "MECHENG 5539", "MECHENG 5670", "MECHENG 5775"] },
+      { "in": "Elective", "name": "^Applications\\b", "options": ["MECHENG 5180", "MECHENG 5234", "MECHENG 5427", "MECHENG 5463", "MECHENG 5502", "MECHENG 5530", "MECHENG 5531", "MECHENG 5535", "MECHENG 5541", "MECHENG 5550", "MECHENG 5686", "MECHENG 5700", "NUCLREN 4505", "NUCLREN 4536", "NUCLREN 5606", "NUCLREN 5610", "NUCLREN 5742"] },
+      { "name": "Technical Elective", "options": [], "ranges": [["MECHENG", 5000, 5999], ["AEROENG", 5000, 5999], ["NUCLREN", 5000, 5999]], "note": "At least two have to come from two different groups: Design, Computational and Applications." }] },
+    { "major": "^Aero", "url": "https://mae.osu.edu/undergraduate/aerospace-engineering-technical-electives", "lists": [
+      { "name": "Technical Elective", "options": [], "ranges": [["AEROENG", 5000, 5999], ["MECHENG", 5000, 5999], ["NUCLREN", 5000, 5999]], "note": "At least 3 hours have to be AEROENG classes numbered 5000 or higher." }] },
+    { "major": "^Civil", "url": "https://ceg.osu.edu/civil-engineering-science-technical-and-breadth-electives", "lists": [
+      { "name": "Core Selection|Core Elective", "options": ["CIVILEN 3310", "CIVILEN 3700", "ENVENG 3200"] },
+      { "name": "Design Elective", "options": ["CIVILEN 4320", "CIVILEN 4350", "CIVILEN 4552", "CIVILEN 5571", "CIVILEN 5730", "ENVENG 3210", "ENVENG 5410", "ENVENG 5760"] },
+      { "name": "Lab Elective", "options": ["CIVILEN 3160", "CIVILEN 3540"] },
+      { "name": "Science Elective", "options": ["EARTHSC 2155", "EARTHSC 2203", "EARTHSC 2210", "ENR 2100", "ENR 3000", "GEOG 1900", "GEOG 2960", "GEOG 3900", "CSE 2321", "CSE 5052"] },
+      { "name": "Technical Elective", "options": ["CIVILEN 2060", "CIVILEN 3310", "CIVILEN 3160", "CIVILEN 3700", "CIVILEN 4210", "CIVILEN 4320", "CIVILEN 4350", "CIVILEN 4552", "CIVILEN 5168", "CIVILEN 5230", "CIVILEN 5240", "CIVILEN 5300", "CIVILEN 5310", "CIVILEN 5320", "CIVILEN 5350", "CIVILEN 5360", "CIVILEN 5370", "CIVILEN 5400", "CIVILEN 5410", "CIVILEN 5420", "CIVILEN 5441", "CIVILEN 5461", "CIVILEN 5510", "CIVILEN 5561", "CIVILEN 5571", "CIVILEN 5700", "CIVILEN 5720", "CIVILEN 5730", "CIVILEN 5740", "CIVILEN 5750", "CIVILEN 5760", "CIVILEN 5770", "CIVILEN 5840", "ENVENG 3200", "ENVENG 3210", "ENVENG 4218", "ENVENG 4400", "ENVENG 5110", "ENVENG 5140", "ENVENG 5170", "ENVENG 5195", "ENVENG 5410", "ENVENG 5600", "ENVENG 5718", "ENVENG 5760", "MECHENG 2030", "MECHENG 5144"] }] },
+    { "major": "^Environmental", "url": "https://ceg.osu.edu/approved-technical-and-science-electives-environmental-engineering-majors", "lists": [
+      { "name": "Area 1", "options": ["CIVILEN 2410", "CIVILEN 3510", "CIVILEN 4210", "CIVILEN 5230", "CIVILEN 5240", "CIVILEN 5400", "ENVENG 4218", "ENVENG 4400", "ENVENG 5195", "ENVENG 5410", "ENVENG 5600", "ENVENG 5718", "ENVENG 5760", "FABENG 3120", "FABENG 5310"] },
+      { "name": "Area 2", "options": ["CHEM 2210", "CHEM 2520", "EARTHSC 5206", "EARTHSC 5621", "EARTHSC 5651", "EARTHSC 5655", "EARTHSC 5751", "ECE 5050", "ENR 5262", "ENR 5560", "FABENG 5520", "FABENG 5540", "GEOG 5802", "GEOG 5900", "MECHENG 3500", "MICRBIO 5155"] },
+      { "name": "Technical Elective", "options": ["CIVILEN 2410", "CIVILEN 3510", "CIVILEN 4210", "CIVILEN 5230", "CIVILEN 5240", "CIVILEN 5400", "ENVENG 4218", "ENVENG 4400", "ENVENG 5195", "ENVENG 5410", "ENVENG 5600", "ENVENG 5718", "ENVENG 5760", "FABENG 3120", "FABENG 5310", "CHEM 2210", "CHEM 2520", "EARTHSC 5621", "EARTHSC 5651", "EARTHSC 5655", "ECE 5050", "FABENG 5520", "FABENG 5540", "MECHENG 3500"], "note": "At least two have to come from Area 1 and one from Area 2 on OSU's list." }] },
+    { "major": "^Chemical", "url": "https://cbe.osu.edu/approved-technical-electives", "lists": [
+      { "name": "Math.*Stat", "options": ["CBE 5779", "MATH 2415", "MATH 2568", "MATH 3350", "MATH 3607", "MATH 4512", "MATH 4551", "MATH 4552", "MATH 4556", "MATH 4557", "STAT 3201", "STAT 3202", "STAT 3450", "STAT 3460", "STAT 3470"] },
+      { "name": "Chemical Industry", "options": ["BIOCHEM 4511", "CHEM 2520", "CHEM 2620", "CHEM 4300", "CHEM 4310"], "ranges": [["CBE", 5000, 5999]] },
+      { "name": "Technical Elective", "options": [], "ranges": [["CBE", 5000, 5999], ["BIOCHEM", 3000, 5999], ["CHEM", 3000, 5999], ["MATSCEN", 5000, 5999], ["BIOMEDE", 2000, 5999], ["MECHENG", 3000, 5999], ["ISE", 3000, 5999], ["MATH", 3000, 5999], ["STAT", 3000, 5999]], "note": "At least 6 hours have to be CBE classes numbered 5000 or higher." }] },
+    { "major": "^Industrial", "url": "https://ise.osu.edu/degrees/undergraduate-program/curriculum-ise-elective-tracks-bsms-information", "lists": [
+      { "name": "Additional Science|Science (Elective|Option)", "options": ["ANATOMY 2220", "ANATOMY 2300", "ANATOMY 3300", "ANTHROP 2200", "BIOLOGY 1113", "BIOLOGY 1114", "BIOLOGY 2100", "CHEM 1210", "CHEM 1250", "EARTHSC 1911", "EARTHSC 2155", "EARTHSC 2203", "EARTHSC 2204", "EARTHSC 3203", "ENR 2155", "ENR 3280", "EEOB 2510", "EEOB 2520", "GEOG 2200", "GEOG 3300", "PHYSICS 3700"] }] },
+    { "major": "^Biomedical", "url": "https://bme.osu.edu/career-electives", "lists": [
+      { "name": "Domain", "options": ["BIOMEDE 4110", "BIOMEDE 4210", "BIOMEDE 4310", "BIOMEDE 4410", "BIOMEDE 4510", "BIOMEDE 4610", "BIOMEDE 4710"] },
+      { "name": "Career Elective|Technical Elective", "options": ["CBE 5735", "ECE 5206", "ECE 2060", "ECE 2300", "ISE 2500", "MECHENG 2030"], "ranges": [["BIOMEDE", 5000, 5999], ["MECHENG", 3000, 5999], ["MATSCEN", 3000, 5999], ["CBE", 3000, 5999], ["ECE", 3000, 5999], ["ISE", 3000, 5999], ["CSE", 3000, 5999]], "note": "At least 3 hours have to be numbered 5000 or higher in BIOMEDE, or CBE 5735 or ECE 5206." }] },
+    { "major": "^(Electrical|Computer Engineering)", "url": "https://ece.osu.edu/worksheets-curricula-information", "lists": [
+      { "name": "Technical Elective|Engineering Elective", "options": ["ECE 3047", "ECE 3551", "ECE 3561", "ECE 3567", "ECE 4021", "ECE 4567"], "ranges": [["ECE", 5000, 5999]], "note": "OSU also asks for hours in more than one area, so check your mix with an advisor." }] },
+    { "major": "^Materials", "url": "https://advising.engineering.osu.edu/media/document/2026-10-19/00-mse-2026-2027-gen-curriculum-sheet_0.pdf", "lists": [
+      { "name": "(MATSCEN|MSE|Materials).*Elective", "options": [], "ranges": [["MATSCEN", 5000, 5999]] },
+      { "name": "Technical Elective", "options": ["ECE 2300", "CHEM 2310", "CHEM 2510"], "ranges": [["MATSCEN", 5000, 5999], ["WELDENG", 4000, 5999], ["MECHENG", 3000, 5999], ["ISE", 3000, 5999], ["CBE", 3000, 5999], ["ECE", 3000, 5999], ["MATH", 3000, 5999], ["STAT", 3000, 5999], ["PHYSICS", 3000, 5999], ["CHEM", 3000, 5999]] }] },
+    { "major": "^Welding", "url": "https://advising.engineering.osu.edu/media/document/2026-10-19/00-we-26-27-updated-curriculum-sheet-curriculum-change_0.pdf", "lists": [
+      { "name": "Technical Elective", "options": ["CHEM 2310", "CHEM 2510"], "ranges": [["WELDENG", 4000, 5999], ["MATSCEN", 3000, 5999], ["MECHENG", 3000, 5999], ["ISE", 3000, 5999], ["CBE", 3000, 5999], ["ECE", 3000, 5999], ["MATH", 3000, 5999], ["STAT", 3000, 5999], ["PHYSICS", 3000, 5999], ["CHEM", 3000, 5999]] }] },
+    { "major": "^Aviation", "url": "https://aviation.osu.edu/majors/bachelor-science-aviation", "lists": [
+      { "name": "Major Elective", "options": ["AVIATN 2400", "AVIATN 2401", "AVIATN 2850", "AVIATN 2900", "AVIATN 2901", "AVIATN 3400", "AVIATN 3600", "AVIATN 3800", "AVIATN 3850", "AVIATN 3900", "AVIATN 4000", "AVIATN 4200", "AVIATN 4201", "AVIATN 4400", "AVIATN 5400"] }] }
+  ],
   "shared": [
     { "id": "ge-math", "group": "General education", "name": "Math and Data Analysis", "from": "calc1" },
     { "id": "ge-science", "group": "General education", "name": "Natural Science", "from": "physics" }

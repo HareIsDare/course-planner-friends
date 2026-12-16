@@ -118,8 +118,10 @@
   const doneCodes = PLAN.have;
   const nowCodes = PLAN.now;
   // A 4-hour class finishes a theme by itself, so the second spot goes away.
-  const live = () => SLOTS.filter((s) => !s.req.pair || state.slots[s.id].course || !SLOTS.some((o) => o !== s && o.req === s.req && slotHours(o) >= 4));
-  const reqHours = (r) => (r.pair ? live().filter((s) => s.req === r).reduce((n, s) => n + slotHours(s), 0) : r.hours);
+  // A civic literacy class can also count for General Education, so one already in the plan covers both.
+  const coveredBy = (r) => (r.overlay ? SLOTS.filter((s) => s.req !== r).map((s) => state.slots[s.id].course).find((c) => c && r.options.includes(base(c))) : null);
+  const live = () => SLOTS.filter((s) => state.slots[s.id].course || !(coveredBy(s.req) || (s.req.pair && SLOTS.some((o) => o !== s && o.req === s.req && slotHours(o) >= 4))));
+  const reqHours = (r) => (r.pair || r.overlay ? live().filter((s) => s.req === r).reduce((n, s) => n + slotHours(s), 0) : r.hours);
 
   function plannedBy(term, inclusive) {
     const set = new Set();
@@ -131,7 +133,7 @@
   }
 
   // Prereq text that this student's math, General Education classes or class standing already covers.
-  const earned = COURSES.reduce((n, c) => n + c.hours, 0);
+  const earned = COURSES.reduce((n, c) => n + c.hours, AUDIT.unlisted?.hours ?? 0);
   const has = (...codes) => codes.some((c) => doneCodes.has(c) || nowCodes.has(c));
   const covers = [
     [/^(English 1110|GE foundation writing|Completion of (the )?GE Foundation Writing)/i, has("ENGLISH 1110") || REQ.done.some((r) => r.id === "ge-writing")],
@@ -208,6 +210,7 @@
   })();
 
   function optionsFor(req, term) {
+    if (req.closed) return [];
     const all = DATA.terms[term]?.courses ?? {};
     const notTaken = (k) => !doneCodes.has(k) && !doneCodes.has(base(k)) && !nowCodes.has(k);
     if (req.kind === "theme") return Object.keys(all).filter((k) => themeFits(k, all[k], req) && notTaken(k)).map((key) => ({ key, c: all[key] }));
@@ -250,6 +253,9 @@
     return c ? c.max : s.hours;
   }
 
+  // Classes the planner chose by itself to fill the coming semester. Any of them can be swapped.
+  const isIdea = (s) => PLAN.filled.includes(s.id) && state.slots[s.id].course === PLAN.plan[s.id].course;
+
   // ---------- Schedule ----------
   function picked(term) {
     return (state.picks[term] ?? []).map((p) => {
@@ -279,6 +285,16 @@
     return list.filter((p) => p.s).flatMap(({ key, c, s }) => [...new Set(kidsOf(c, s).map((k) => k.type))]
       .filter((type) => !list.some((p) => p.key === key && p.s?.type === type))
       .map((type) => ({ key, type: type.toLowerCase() })));
+  }
+  // Puts the suggested times back, and the classes they belong to.
+  function useDraft(term) {
+    state.picks[term] = [...(REQ.draftPicks[term] ?? [])];
+    for (const s of SLOTS) {
+      const v = PLAN.plan[s.id];
+      if (v?.term !== term || !v.course || !state.picks[term].some((p) => base(p.split("|")[0]) === base(v.course))) continue;
+      for (const o of SLOTS) { const x = state.slots[o.id]; if (o !== s && x.course && base(x.course) === base(v.course)) x.course = null; }
+      state.slots[s.id] = { ...v };
+    }
   }
   function dropCourse(key, term) {
     state.picks[term] = (state.picks[term] ?? []).filter((p) => p.split("|")[0] !== key);
@@ -426,6 +442,7 @@
   // ---------- Do I need this class? ----------
   const listText = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
   const sameClass = (a, b) => Boolean(a && b) && base(a) === base(b);
+  const endTerm = () => SLOTS.filter((s) => !s.req.overlay).map((s) => state.slots[s.id].term).sort().pop() ?? "";
   const planFor = (r) => live().filter((s) => s.req.id === r.id).map((s) => state.slots[s.id].course).filter(Boolean);
   const hasRoom = (r) => live().some((s) => s.req.id === r.id && !state.slots[s.id].course);
   function fits(r, code, c) {
@@ -476,7 +493,7 @@
     const theme = c && !honors(code, c) && REQ.left.find((r) => r.kind === "theme" && fits(r, code, c));
     if (theme) return { ok: false, title: "It Doesn't Fit Your Theme", text: "It's a theme class, but it doesn't go with the theme classes you already have. Open Choice Theme below to see ones that do." };
     if (!c && !REQ.requirements.some((r) => r.options.includes(base(code)))) return { ok: false, unsure: true, title: "Not Sure", text: "It isn't in this planner's class list. Check the number, or ask your advisor." };
-    const loose = REQ.left.filter((r) => r.kind === "open" && !r.minHours && hasRoom(r));
+    const loose = REQ.left.filter((r) => r.kind === "open" && !r.closed && !r.minHours && hasRoom(r));
     if (loose.length) return { ok: false, unsure: true, c, req: loose[0], title: "Not Sure", text: `Your audit doesn't name it, but it might count for ${loose.slice(0, 3).map((r) => cap(r.name)).join(" or ")}. Ask your advisor.` };
     return { ok: false, unsure: true, title: "Probably Not", text: `No requirement in this planner uses it. It may only add extra hours, so ask your advisor first.${AUDIT.oldGE && !PLAN.byAudit ? " Your General Education rules aren't checked here." : ""}` };
   }
@@ -523,6 +540,35 @@
         h("button", { class: "btn main" }, "Check")),
       h("datalist", { id: "need-list" }, [...KNOWN].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
       out);
+  }
+
+  // ---------- Transfer credit and tracks ----------
+  // Saved audits keep what was read at the time, so older ones for other majors have to be added again.
+  const STALE = PLAN.byAudit && (AUDIT.reader ?? 1) < window.AUDIT_READER.READER;
+  const unmatched = (list) => list.filter((c) => / (SPL|[GST]\d{3}\S*)$/.test(c.code));
+  const isTransfer = (c) => c.term === "Transfer Credit" || /^#?K/.test(c.grade ?? "");
+  function transferNotes(audit, list) {
+    const moved = list.filter(isTransfer);
+    const gap = audit.unlisted;
+    const loose = unmatched(moved);
+    return moved.length ? [
+      gap ? `Your audit counts ${plural(gap.courses, "finished class", "es")} (${hrs(gap.hours)}) that it never names, so ${gap.courses > 1 ? "those aren't" : "that one isn't"} in the list here.` : "",
+      loose.length ? `${hrs(loose.reduce((n, c) => n + c.hours, 0))} came in without an Ohio State match (${[...new Set(loose.map((c) => c.code.split(" ")[0]))].join(", ")}), so for now ${loose.length > 1 ? "they" : "it"} only ${loose.length > 1 ? "add" : "adds"} to your total hours.` : "",
+    ].filter(Boolean) : [];
+  }
+  function transferTip() {
+    const moved = COURSES.filter(isTransfer);
+    if (!moved.length) return null;
+    return h("p", { class: "tip" }, h("b", null, "You Have Transfer Credit, so Some Classes Might Not Show Up Here. "),
+      `This page found ${plural(moved.length, "class", "es")} from another college. `, transferNotes(AUDIT, COURSES).map((t) => `${t} `),
+      "If you already took something in the list below, open it and press I Already Have This, then ask your advisor to get it counted.");
+  }
+  function majorTip(audit, now) {
+    if (!audit.needs) return null;
+    const t = audit.tracks?.[audit.tracks.length - 1];
+    return h("p", { class: "tip" }, h("b", null, `${audit.program}${t ? `, ${t.name}` : ""}: `), "This list follows what your audit says is left. ",
+      t ? `Your audit also lists the ${listText(t.others)}, but the ${t.name} is the one its totals match. If that's not yours, tell your advisor. ` : "",
+      now ? "Your major's rules aren't checked here, so go over your plan with your advisor." : "");
   }
 
   // ---------- What I need ----------
@@ -581,6 +627,7 @@
           c ? h("p", null, c.title) : null,
           h("div", { class: "chips" },
             slot ? chip(`In Your Plan: ${termName(state.slots[slot.id].term)}`, "solid") : null,
+            slot && isIdea(slot) ? chip("Suggested", "tint") : null,
             forSpec(key) ? chip("For Your Specialization", "good") : null,
             c ? chip(hoursOf(c)) : chip(`Not Offered in ${termName(ui.term)}`, "warn"),
             readyChip(ready),
@@ -622,17 +669,19 @@
     return h("section", { class: `card detail ${tone(req.group)}`, id: "detail", "aria-label": cap(req.name) },
       h("div", { class: "detail-top" },
         h("div", null, h("h2", { tabindex: "-1" }, cap(req.name)), req.note ? h("p", null, req.note) : null,
+          coveredBy(req) ? h("p", null, `${coveredBy(req)} in your plan is on this list, so it can cover this too. Ask your advisor to confirm.`)
+            : req.overlay && endTerm() < "1302" ? h("p", null, `Your plan ends in ${termName(endTerm())}, so you may not need this. Ask your advisor.`) : null,
           h("button", { class: "mark", onclick: () => mark(req.id, true), "aria-label": `Mark ${req.name} as already done` }, "I Already Have This")),
         h("div", { class: "big" }, h("b", null, reqHours(req)), reqHours(req) === 1 ? "Hour" : "Hours")),
       h("div", { class: "detail-body" },
-        h("div", { class: "tools" },
+        req.closed ? h("p", { class: "empty" }, "This planner doesn't list these classes. Find them on ", h("a", { href: "https://classes.osu.edu/", target: "_blank", rel: "noopener noreferrer" }, "OSU's Class Search ↗"), ".") : [h("div", { class: "tools" },
           termCodes.length > 1 ? h("label", null, "Semester", termSelect()) : h("b", null, `${ui.filter === "online" ? "Online " : ""}${termName(ui.term)} Classes`),
           many ? h("input", { type: "search", id: "search", placeholder: "Search These Classes", "aria-label": "Search these classes", value: ui.search, oninput: (e) => { ui.search = e.target.value; render("search"); } }) : null,
           many ? h("label", null, h("input", { type: "checkbox", id: "ready", checked: ui.readyOnly, onchange: (e) => { ui.readyOnly = e.target.checked; render("ready"); } }), "Only Ones I Can Take") : null,
           h("label", null, h("input", { type: "checkbox", id: "seats", checked: ui.seatsOnly, onchange: (e) => { ui.seatsOnly = e.target.checked; render("seats"); } }), "Only Open Seats"),
           ui.filter === "online" ? null : h("label", null, h("input", { type: "checkbox", id: "online", checked: ui.online, onchange: (e) => { ui.online = e.target.checked; render("online"); } }), "Only Online"),
           many ? h("span", null, `${options.length} of ${total} shown`) : null),
-        options.length ? [options.map((o) => courseRow(o, req)), matches > options.length ? h("p", { class: "empty" }, `${matches - options.length} more match. Search to narrow them down.`) : null] : h("p", { class: "empty" }, only && !total ? `No online sections for this in ${termName(ui.term)}.` : "No classes match. Try turning off a filter.")));
+        options.length ? [options.map((o) => courseRow(o, req)), matches > options.length ? h("p", { class: "empty" }, `${matches - options.length} more match. Search to narrow them down.`) : null] : h("p", { class: "empty" }, only && !total ? `No online sections for this in ${termName(ui.term)}.` : "No classes match. Try turning off a filter.")]));
   }
 
   // For transfer credit, test credit or anything an advisor approved that the audit doesn't show.
@@ -656,8 +705,9 @@
   function leftList() {
     return grouped(REQ.left, (r) => {
       const chosen = live().filter((s) => s.req === r).map((s) => state.slots[s.id]).filter((v) => v.course);
-      const line = chosen.length ? chosen.map((v) => `${v.course}, ${termName(v.term)}`).join("; ") : "Not Picked Yet";
-      return reqButton(r, line, !chosen.length);
+      const other = chosen.length ? null : coveredBy(r);
+      const line = chosen.length ? chosen.map((v) => `${v.course}, ${termName(v.term)}`).join("; ") : other ? `${other} Can Cover This Too` : "Not Picked Yet";
+      return reqButton(r, line, !chosen.length && !other);
     });
   }
 
@@ -690,6 +740,7 @@
       return h("div", { class: "req still" }, h("span", { class: `badge ${now ? "now" : "ok"}`, role: "img", "aria-label": now ? "Taking now" : "Done" }, now ? "…" : "✓"),
         h("span", { class: "req-text" }, h("b", null, cap(r.name)),
           list.map((c) => h("small", null, `${c.code}, ${hrs(c.hours)}${c.status === "done" ? "" : ", Taking Now"}`)),
+          r.counted ? h("small", null, "Your Audit Counts This as Done") : null,
           r.marked ? h("small", null, "You Marked This Done. ", marked.includes(r.id) ? h("button", { class: "linkbtn", onclick: () => mark(r.id, false), "aria-label": `Undo ${r.name}` }, "Undo") : null) : null));
     });
   }
@@ -723,7 +774,7 @@
 
   function viewLeft() {
     const sum = (f) => COURSES.filter(f).reduce((n, c) => n + c.hours, 0);
-    const done = sum((c) => c.status === "done");
+    const done = sum((c) => c.status === "done") + (AUDIT.unlisted?.hours ?? 0);
     const now = sum((c) => c.status !== "done");
     const left = REQ.left.reduce((n, r) => n + reqHours(r), 0);
     const short = REQ.degreeHours - done - now - left;
@@ -738,8 +789,10 @@
       road(),
       h("div", { class: "wrap page" },
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
+        STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
+        transferTip(),
         tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
-        PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, `${AUDIT.program}: `), "This list follows what your audit says is left. Your major's rules aren't checked here, so go over your plan with your advisor.") : null,
+        majorTip(AUDIT, true),
         AUDIT.checks?.length ? h("p", { class: "tip" }, h("b", null, "Also Still Open on Your Audit: "), `${AUDIT.checks.slice(0, 5).join("; ")}.`) : null,
         AUDIT.oldGE && !PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
         short > 0 ? h("p", { class: "tip" }, h("b", null, `You'll Also Need ${hrs(short)} of Anything. `), `The degree takes ${REQ.degreeHours} hours in total.`) : null,
@@ -806,16 +859,23 @@
     const tint = tints(list);
     const hours = keys.reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0);
     const full = list.filter((p) => p.s?.seats && !isOpen(p.s));
+    const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term).reduce((n, c) => n + c.hours, 0);
+    const load = hours + taking;
+    const ideas = keys.filter((k) => SLOTS.some((s) => isIdea(s) && base(state.slots[s.id].course) === base(k)));
+    const plannedHours = [...new Set((REQ.draftPicks[ui.term] ?? []).map((p) => p.split("|")[0]))].reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0);
     const untimed = live().map((s) => state.slots[s.id]).filter((v) => v.course && v.term === ui.term && !keys.some((k) => base(k) === base(v.course))).map((v) => v.course);
     return [
       hero(`${termName(ui.term)} Schedule`, `${plural(keys.length, "class", "es")}, ${plural(hours, "hour")}. Use the class numbers to enroll in BuckeyeLink.`, [
         termCodes.length > 1 ? termSelect() : null,
         REQ.draftPicks[ui.term]?.length ? h("button", { class: "btn", onclick: () => {
           if (!confirm("Replace this schedule with the suggested one?")) return;
-          state.picks[ui.term] = [...REQ.draftPicks[ui.term]]; save(); render();
+          useDraft(ui.term); save(); render();
         } }, "Use Suggested Schedule") : null,
         h("button", { class: "btn", onclick: () => window.print() }, "Print")]),
       h("div", { class: "wrap page" },
+        load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
+          plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,
+        ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${ideas.length > 1 ? "They have" : "It has"} open seats and the prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
         pairs.map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Pick a different time for one of them.`)),
         missingParts(list).map((m) => h("p", { class: "alert" }, `${m.key} also needs a ${m.type}. Click Change Time to pick one.`)),
         untimed.length ? h("p", { class: "tip untimed" }, h("b", null, "No Time Picked Yet: "), `${untimed.join(", ")}. Open ${untimed.length > 1 ? "them" : "it"} in What I Need to add ${untimed.length > 1 ? "times" : "a time"}.`) : null,
@@ -837,8 +897,9 @@
                     /Lab|Recit/.test(p.s.type) ? null : pastGrades(k, p.s),
                     seatMeter(p.s), copyNumber(p.s.id))
                 : h("p", null, `Class ${p.id} is no longer listed.`)),
-              req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name))) : h("p", { class: "note" }, h("b", null, `${needFor(k).title}. `), needFor(k).text),
+              req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name)), ideas.includes(k) ? ". Suggested." : "") : h("p", { class: "note" }, h("b", null, `${needFor(k).title}. `), needFor(k).text),
               h("div", { class: "btns" },
+                req && ideas.includes(k) ? h("button", { class: "btn", "aria-label": `Pick a different class instead of ${k}`, onclick: () => { ui.req = req.id; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, "Change Class") : null,
                 req ? h("button", { class: "btn", "aria-label": `Change time for ${k}`, onclick: () => { ui.req = req.id; ui.open.add(`${req.id}|${k}`); ui.filter = "left"; ui.online = false; ui.toDetail = true; location.hash = "left"; } }, "Change Time") : null,
                 h("button", { class: "btn", "aria-label": `Remove ${k}`, onclick: () => dropCourse(k, ui.term) }, "Remove"))));
         })) : h("p", { class: "empty" }, "Nothing here yet. Go to What I Need, open a class, and add a time.")),
@@ -885,7 +946,7 @@
       h("span", { class: "badge" }, h("b", null, slotHours(s)), h("small", null, slotHours(s) === 1 ? "hr" : "hrs")),
       h("div", { class: "slot-text" },
         h("b", null, v.course ? classLink(v.course, term) : cap(s.req.name)),
-        h("small", null, v.course ? cap(s.req.name) : "Not Picked Yet"),
+        h("small", null, v.course ? `${cap(s.req.name)}${isIdea(s) ? ", Suggested" : ""}` : "Not Picked Yet"),
         ready && ready.state !== "ok" ? h("small", { class: "bad" }, ready.text) : null,
         missing ? h("small", { class: "bad" }, `Not Offered in ${termName(term)}`) : null,
         h("div", { class: "slot-act" },
@@ -979,6 +1040,7 @@
         : null, h("a", { class: "btn", href: "#audit" }, "Update My Audit")]),
       h("div", { class: "wrap page" },
         list.length ? null : h("p", { class: "empty" }, "No classes yet. Add your audit once you've started."),
+        AUDIT.unlisted ? h("p", { class: "tip" }, h("b", null, "Something Is Missing: "), `Your audit counts ${plural(AUDIT.unlisted.courses, "more finished class", "es")} (${hrs(AUDIT.unlisted.hours)}) than it names. Ask your advisor which ${AUDIT.unlisted.courses > 1 ? "classes those are" : "class that is"}.`) : null,
         showGrades ? h("p", { class: "tip" }, "A K in front of a grade means transfer credit, S means satisfactory, and EM means credit from an exam. Those don't count in your GPA, and neither do classes marked Taken Again Later.") : null,
         GRADES ? calculator() : null,
         h("div", { class: "terms" }, terms.map((t) => {
@@ -1086,7 +1148,7 @@
   }
 
   // A kept plan only makes sense when the new audit is for the same major.
-  const sameMajor = (audit) => Boolean(audit.needs) === PLAN.byAudit && (!audit.needs || audit.program === AUDIT.program);
+  const sameMajor = (audit) => Boolean(audit.needs) === PLAN.byAudit && !STALE && (!audit.needs || audit.program === AUDIT.program);
   const planned = () => Boolean(localStorage.getItem(KEYS.state) || marked.length) && !AUDIT.sample;
   function store(result, keepPlan) {
     const strip = (list) => list.map(({ grade, ...c }) => c);
@@ -1137,7 +1199,8 @@
     const now = part("now");
     const left = plan.left.reduce((n, r) => n + r.hours, 0);
     const keepable = planned() && sameMajor(audit);
-    const off = facts ? [["finished", done, facts.taken], ["in-progress", now, facts.now]].filter(([, mine, theirs]) => theirs && (mine.courses !== theirs.courses || Math.abs(mine.hours - theirs.hours) > 0.5)) : [];
+    const gap = audit.unlisted;
+    const off = facts ? [["finished", done, facts.taken], ["in-progress", now, facts.now]].filter(([name, mine, theirs]) => theirs && !(gap && name === "finished") && (mine.courses !== theirs.courses || Math.abs(mine.hours - theirs.hours) > 0.5)) : [];
     const box = (id, text) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: keepBox[id], onchange: (e) => { keepBox[id] = e.target.checked; } }), text);
     return h("section", { class: "card found", id: "found", tabindex: "-1", "aria-label": "What was found" },
       h("h2", null, backup ? "Open This Backup?" : "Does This Look Right?"),
@@ -1146,9 +1209,12 @@
         h("div", null, h("b", null, now.courses), h("span", null, "In Progress"), h("small", null, hrs(now.hours))),
         h("div", null, h("b", null, left), h("span", null, "Hours Left"), h("small", null, "By This Planner's Count"))),
       off.map(([name, mine, theirs]) => h("p", { class: "alert" }, `Your audit lists ${theirs.courses} ${name} classes (${hrs(theirs.hours)}), but this found ${mine.courses} (${hrs(mine.hours)}). You can still use it, but check My Classes afterward.`)),
-      facts?.taken && !off.length ? h("p", { class: "good-note" }, "These class counts match your audit.") : null,
+      gap ? h("p", { class: "alert" }, `Your audit counts ${facts?.taken?.courses ?? done.courses + gap.courses} finished classes, but it only names ${done.courses}. ${gap.courses > 1 ? "The others are" : "The other one is"} worth ${hrs(gap.hours)}, so ask your advisor what ${gap.courses > 1 ? "they are" : "it is"}.`) : null,
+      audit.courses.some(isTransfer) ? h("p", { class: "tip" }, h("b", null, "You Have Transfer Credit. "), `${plural(audit.courses.filter(isTransfer).length, "class", "es")} came from another college. If one is missing, it may not be on your audit yet, so check with your advisor.`)
+        : audit.sample ? null : h("p", { class: "soft" }, "Took classes at another college? If they aren't counted above, they may not be on your audit yet."),
+      majorTip(audit, false),
+      facts?.taken && !off.length && !gap ? h("p", { class: "good-note" }, "These class counts match your audit.") : null,
       facts?.open && facts.open.want !== facts.open.got ? h("p", { class: "alert" }, `Your audit counts ${plural(facts.open.want, "class", "es")} still needed for your major and General Education, but this found ${facts.open.got}. Check What I Need against your audit.`) : null,
-      audit.needs ? h("p", null, h("b", null, `${audit.program}. `), "The planner goes by what your audit says is left for this major.") : null,
       backup ? h("p", null, "This replaces the plan saved in this browser.") : [
         audit.needs ? null : h("div", { class: "wish" }, h("label", { for: "wish" }, specName(audit) ? `Your Audit Says ${specName(audit)}. Still Want It?` : "Which Specialization Do You Want?"),
           specSelect("wish", audit, wishNew, (v) => { wishNew = v; render("wish"); }), specNotes(audit, wishNew, plan)),
@@ -1204,7 +1270,7 @@
         h("p", null, "This isn't an official audit. Check with your advisor before you enroll."),
         NEW ? null : h("p", null, h("a", { href: "#audit" }, "Update or Remove Your Audit"))),
       h("nav", { "aria-label": "Sources and credits" }, h("h2", null, "Sources and Credits"),
-        h("h3", null, "Ohio State"), REQ.sources.filter((s) => !PLAN.byAudit || !/CSE/.test(s.label)).map((s) => credit(s.url, cap(s.label))),
+        h("h3", null, "Ohio State"), REQ.sources.filter((s) => !PLAN.byAudit || !/CSE/.test(s.label)).map((s) => credit(s.url, cap(s.label))), PLAN.pages.filter((p) => p.url).map((p) => credit(p.url, `${AUDIT.program} Class Lists`)),
         h("h3", null, "Past Grades"), credit("https://enesyilmazcode.github.io/Finder/", "Finder by Enes Yilmaz", "OSU public records, used with permission"),
         credit("https://github.com/EnesYilmazcode/Finder/blob/main/LICENSE", "Finder's License"),
         h("h3", null, "Teacher Ratings"), credit("https://www.ratemyprofessors.com/school/724", "Rate My Professors", "Links only, no ratings are copied. Finder helped match the pages."),

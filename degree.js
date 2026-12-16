@@ -25,8 +25,13 @@ window.DEGREE = (() => {
     return m ? (Number(m[1]) % 12 + (m[3].toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m[2]) : null;
   };
   const times = (s) => s.meetings.filter((m) => m.days && minutes(m.start) !== null);
-  const overlaps = (a, b) => times(a).some((m) => times(b).some((n) =>
-    [...m.days].some((d) => n.days.includes(d)) && minutes(m.start) < minutes(n.end) && minutes(n.start) < minutes(m.end) && m.from <= n.to && n.from <= m.to));
+  // Finding times compares the same sections thousands of times, so each one is worked out once.
+  const clocks = new WeakMap();
+  const clock = (s) => {
+    if (!clocks.has(s)) clocks.set(s, times(s).map((m) => ({ days: [...m.days], a: minutes(m.start), b: minutes(m.end), from: m.from, to: m.to })));
+    return clocks.get(s);
+  };
+  const overlaps = (a, b) => clock(a).some((m) => clock(b).some((n) => m.a < n.b && n.a < m.b && m.days.some((d) => n.days.includes(d)) && m.from <= n.to && n.from <= m.to));
   const isOpen = (s) => Boolean(s.seats && s.seats[0] < s.seats[1]);
 
   // Some lectures and labs name each other in OSU's list. The lecture leads, so its labs sit under it.
@@ -59,7 +64,7 @@ window.DEGREE = (() => {
   }
 
   // Picks one time for each class so nothing overlaps, choosing open seats and later mornings first.
-  function pickTimes(codes, courses) {
+  function pickTimes(codes, courses, most = 40000) {
     const choices = codes.map((code) => {
       const ways = [];
       for (const key of Object.keys(courses).filter((k) => k === code || base(k) === code)) {
@@ -85,7 +90,7 @@ window.DEGREE = (() => {
     let tries = 0;
     const walk = (i, chosen) => {
       if (chosen.length > best.length) best = chosen;
-      if (i === choices.length || best.length === choices.length || tries++ > 40000) return;
+      if (i === choices.length || best.length === choices.length || tries++ > most) return;
       for (const way of choices[i]) {
         if (!chosen.some((c) => c.set.some((a) => way.set.some((b) => overlaps(a, b))))) walk(i + 1, [...chosen, way]);
         if (best.length === choices.length) return;
@@ -144,7 +149,17 @@ window.DEGREE = (() => {
   }
 
   // Builds the requirement list from what the audit says is left.
+  // Many audits leave elective lists unnamed. OSU publishes those lists, so they fill in the gaps.
+  const pagesFor = (REQ, AUDIT) => (AUDIT.needs ? (REQ.published ?? []).filter((p) => new RegExp(p.major, "i").test(AUDIT.program)) : []);
+  function publishedList(pages, x) {
+    if (x.codes.length || x.ranges.length) return null;
+    const path = x.path ?? `${x.group} > ${x.name}`;
+    const last = path.split(" > ").pop();
+    return pages.flatMap((p) => p.lists.map((l) => ({ ...l, url: p.url }))).find((l) => new RegExp(l.name, "i").test(last) && (!l.in || new RegExp(l.in, "i").test(path))) ?? null;
+  }
+
   function auditRules(REQ, DATA, AUDIT) {
+    const pages = pagesFor(REQ, AUDIT);
     const all = {};
     for (const t of Object.keys(DATA.terms).sort().reverse()) Object.assign(all, DATA.terms[t].courses);
     const keys = Object.keys(all);
@@ -157,28 +172,33 @@ window.DEGREE = (() => {
     const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60);
     const ids = new Map();
     const needs = AUDIT.needs.flatMap((x) => (x.n > 1 && x.codes.length === x.n && !x.ranges.length ? x.codes.map((c) => ({ ...x, n: 1, codes: [c], hours: undefined, name: `${x.name}: ${c}` })) : [x]));
-    const made = needs.map((x) => {
+    const made = needs.map((need) => {
+      const page = publishedList(pages, need);
+      const x = page ? { ...need, codes: page.options, ranges: (page.ranges ?? []).map(([subject, from, to]) => ({ subject, from, to })) } : need;
       let options = [...new Set(x.codes.map(listed))];
       // With no class named, a class with exactly the same title is the one it means.
       if (!options.length && !x.ranges.length && x.n === 1) options = [...new Set(keys.filter((k) => letters(all[k].title) === letters(x.name) && !/H$/.test(k)).map(base))];
       const single = x.n === 1 && options.length === 1 && !x.ranges.length;
       const enough = options.length > x.n || x.ranges.length > 0;
       const name = /^[A-Z&]+ \d{4}\S*$/.test(x.name) && info(listed(x.name)) ? info(listed(x.name)).title : x.name;
-      const each = x.hours ?? (single ? info(options[0])?.max : undefined) ?? 3;
+      const said = Number(/(\d+) (?:credit )?hours/i.exec(x.path?.split(" > ").pop() ?? "")?.[1] ?? 0) / x.n;
+      const each = x.hours ?? page?.hours ?? (said >= 1 && said <= 5 ? Math.ceil(said) : undefined) ?? (options.length && options.length < 4 && !x.ranges.length ? options.map((o) => info(o)?.max).find(Boolean) : undefined) ?? 3;
       let id = `n-${slug(x.group)}-${slug(x.name)}`;
       ids.set(id, (ids.get(id) ?? 0) + 1);
       if (ids.get(id) > 1) id += `-${ids.get(id)}`;
       const levels = [...options.map((o) => Number(/\d/.exec(o)?.[0] ?? 4)), ...x.ranges.map((g) => g.from / 1000)];
       const level = /capstone|senior/i.test(x.name) ? 6 : levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 4;
       const open = !single && !enough;
-      const note = [x.note, open ? "Your audit doesn't name every class that counts here. Check it with your advisor, then search for the one you want." : single || x.n === 1 ? "" : `Pick ${x.n}.`].filter(Boolean).join(" ");
-      return { id, need: true, group: x.group, name, hours: each * x.n, rank: level, minHours: level === 6 ? 85 : undefined, options, ranges: x.ranges, kind: single ? undefined : open ? "open" : "list", note: note || undefined, slots: Array.from({ length: x.n }, (_, i) => ({ id: `${id}-${i + 1}`, hours: each })) };
+      const mine = single ? AUDIT.courses.find((c) => c.status === "done" && (c.code === options[0] || base(c.code) === options[0])) : null;
+      const note = [x.note, page?.note, mine ? `You already have ${mine.code}, but your audit isn't counting it here. Ask your advisor why.` : "", open && !page?.note ? "Your audit doesn't name every class that counts here. Check it with your advisor, then search for the one you want." : single || open || x.n === 1 ? "" : `Pick ${x.n}.`,
+        page?.url && options.length + x.ranges.length ? `Your audit doesn't name ${single ? "the class" : "these classes"}, so ${single ? "it comes" : "they come"} from OSU's page for your major.` : ""].filter(Boolean).join(" ");
+      return { id, need: true, group: x.group, name, hours: each * x.n, rank: page?.rank ?? level, overlay: page?.overlay, closed: page?.closed, minHours: level === 6 ? 85 : undefined, options, ranges: x.ranges, kind: single ? undefined : open ? "open" : "list", note: note || undefined, slots: Array.from({ length: x.n }, (_, i) => ({ id: `${id}-${i + 1}`, hours: each })) };
     });
     // A math or science class the major still needs also covers that part of General Education.
     const covered = new Set(made.filter((r) => !r.kind).flatMap((r) => info(r.options[0])?.ge ?? []));
     const early = { "ge-launch": 1, "ge-writing": 1.2, "ge-citizen": 3.4, theme: 3.6, "ge-reflect": 6 };
     const general = [...REQ.requirements, ...REQ.otherMajors].filter((r) => r.group === "General education")
-      .filter((r) => !(["ge-math", "ge-science"].includes(r.id) && covered.has(r.id)))
+      .filter((r) => !(["ge-math", "ge-science"].includes(r.id) && covered.has(r.id)) || AUDIT.geDone?.includes(r.id))
       .map((r) => ({ ...r, rank: early[r.id] ?? 2.4 }));
     return { ...REQ, requirements: [...made, ...general], prereqs, shared: [], degreeHours: AUDIT.degreeHours, specializations: [] };
   }
@@ -192,6 +212,94 @@ window.DEGREE = (() => {
     return { id: known?.id, name: AUDIT.spec.name, requires: [...new Set([...(known?.requires ?? []), ...(AUDIT.spec.needs ?? [])])], pick: known?.pick ?? [] };
   }
   const specCodes = (spec) => new Set(spec ? [...spec.requires, ...spec.pick.flatMap((g) => g.from)] : []);
+
+  // Fills the coming semester to a full-time load, using classes that have seats and prereqs that look met.
+  // Full time is 12 to 18 hours. It aims for about 15, starting with what the plan already wanted first.
+  function fillFirst({ REQ, DATA, AUDIT, first, plan, queue, courses, have, now, isCse, earned }) {
+    const all = DATA.terms[first].courses;
+    const keys = Object.keys(all);
+    const subjects = new Set([...(REQ.majorSubjects ?? []), ...keys.map((k) => k.split(" ")[0])]);
+    const bases = new Set(keys.map(base));
+    const met = (c) => have.has(c) || (now.has(c) && now.get(c) < first);
+    const taking = courses.filter((c) => c.status !== "done" && termCode(c.term) === first).reduce((n, c) => n + c.hours, 0);
+    const set = new Map();
+    let codes = [];
+    let picks = [];
+    const held = new Set(queue.filter((x) => x.course).map((x) => base(x.course)));
+    const here = (c) => codes.some((x) => x === c || base(x) === c);
+    const rows = (list) => list.map((p) => { const [key, id] = p.split("|"); return { key, s: all[key].sections.find((x) => x.id === id) }; });
+    const hours = (list, onlyOpen) => {
+      const r = rows(list);
+      return taking + [...new Set(r.map((x) => x.key))].filter((k) => !onlyOpen || r.every((x) => x.key !== k || isOpen(x.s))).reduce((n, k) => n + all[k].max, 0);
+    };
+    const wording = (c) => c.prereq.replace(/^Prereq(?: or concur)?:\s*/i, "").split(/(?<=\.)\s+(?=[A-Z])/).filter((s) => !/^(Not open|Cross-?listed|This course|Repeatable|Intended|GE (?!foundation))/i.test(s)).join(" ").trim();
+    const wrote = !AUDIT.ge?.includes("ge-writing") && ([...have, ...now.keys()].some((c) => /^ENGLISH 1110/.test(c)) || AUDIT.geDone?.includes("ge-writing") || courses.some((c) => c.fills === "ge-writing"));
+    const ready = (key, r) => {
+      const c = all[key];
+      const text = wording(c);
+      const rule = REQ.prereqs[key] ?? REQ.prereqs[base(key)] ?? (text ? orderFrom(key, c.prereq, subjects, (x) => bases.has(x)) : null);
+      if (!rule && !text) return true;
+      if (!(rule.before ?? []).every((g) => g.some(met)) || !(rule.with ?? []).every((g) => g.some((x) => have.has(x) || now.has(x) || here(x)))) return /^(English 1110|GE foundation writing)/i.test(text) && wrote;
+      if ((rule.before ?? []).length + (rule.with ?? []).length) return !["ge", "citizen", "theme"].includes(r.kind) || !/\b(major|minor|honors|admission|enrollment)\b/i.test(text);
+      if (!text || REQ.prereqs[key] && !r.need) return true;
+      const year = /^(Soph|Jr|Junior|Sr|Senior)\w*\.? standing\.?$/i.exec(text)?.[1].toLowerCase();
+      return year ? earned >= { s: 30, j: 60 }[year[0]] + (/^s[er]/.test(year) ? 60 : 0) : /^(Completion of )?(the )?GE foundation writing/i.test(text) && wrote;
+    };
+    const ODD = /honors|seminar|research|independent|internship|workshop|topics|co-?op|abroad|thesis|individual|practicum/i;
+    const civic = queue.find((x) => x.r.overlay)?.r.options ?? [];
+    const covered = (r) => r.overlay && codes.some((c) => r.options.includes(base(c)));
+    function ways({ s, r }) {
+      const fits = (k) => {
+        const c = all[k];
+        const named = r.options.includes(k) || r.options.includes(base(k));
+        if (r.need || ["hours", undefined].includes(r.kind)) return named || (!ODD.test(c.title) && (r.ranges ?? []).some((x) => k.startsWith(`${x.subject} `) && Number(/\d{4}/.exec(k)) >= x.from && Number(/\d{4}/.exec(k)) <= x.to));
+        if (ODD.test(c.title) || c.max < 3) return false;
+        const other = !(r.taken ?? []).some((t) => k.startsWith(`${t.code.split(" ")[0]} `));
+        if (r.kind === "ge") return c.ge?.includes(r.id) && c.max <= 5;
+        if (r.kind === "citizen") return c.ge?.includes(r.id) && (c.max >= 4 || (Boolean(r.taken?.length) && other));
+        if (r.kind === "theme") return c.themes.length > 0 && (c.max >= 4 || (r.near ?? []).some((n) => c.themes.some((t) => t.endsWith(n.theme)) && !k.startsWith(`${n.not} `)));
+        // Blank prereqs on CSE electives don't mean there are none, so only ones with known rules are suggested.
+        return r.kind === "cse-elective" && /^CSE [345]/.test(k) && !REQ.cseElectiveExclude.includes(base(k)) && Boolean(REQ.prereqs[k] ?? REQ.prereqs[base(k)]);
+      };
+      const score = (k) => {
+        const open = all[k].sections.filter(isOpen);
+        const seats = open.reduce((n, x) => n + x.seats[1] - x.seats[0], 0);
+        const level = Number(/\d/.exec(k)[0]);
+        const named = r.options.findIndex((o) => o === k || o === base(k));
+        return (named >= 0 && r.options.length < 4 ? named * 0.5 : level * (r.need ? 1 : level > 2 ? 2 : 0.3)) - Math.min(seats, 60) / 60 - (all[k].prereq ? 0 : 0.5) - (!r.need && civic.includes(base(k)) ? 3 : 0) + (open.some((x) => !x.session || x.session === "Regular Academic Term") ? 0 : 3);
+      };
+      return keys.filter((k) => !/[HE]$/.test(k) && ![k, base(k)].some((c) => have.has(c) || now.has(c) || held.has(c)) && fits(k) && all[k].sections.some((x) => x.type !== "Independent Study" && isOpen(x)) && ready(k, r))
+        .map((k) => [score(k), k]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1)).map((x) => x[1]).slice(0, 12);
+    }
+    const take = (x, code, mustBeOpen) => {
+      const next = pickTimes([...codes, code], all, mustBeOpen ? 600 : 3000);
+      const got = new Set(next.map((p) => base(p.split("|")[0])));
+      if (got.size !== codes.length + 1 || hours(next) > 17) return false;
+      if (mustBeOpen && rows(next).some((p) => base(p.key) === base(code) && !isOpen(p.s))) return false;
+      codes = [...codes, next.map((p) => p.split("|")[0]).find((k) => k === code || base(k) === code) ?? code];
+      picks = next;
+      set.set(x.s.id, code);
+      held.add(base(code));
+      return true;
+    };
+    const cseCount = () => codes.filter((c) => c.startsWith("CSE")).length;
+    const inFirst = (x) => plan[x.s.id].term === first;
+    // Classes the plan already placed here go in first, even when they're full, since they're required.
+    for (const x of queue.filter((q) => inFirst(q) && q.course)) take(x, x.course, false);
+    const general = (x) => ["ge", "citizen", "theme"].includes(x.r.kind);
+    const line = [...queue.filter(inFirst), ...queue.filter((q) => !inFirst(q))];
+    // No more than two General Education suggestions, unless nothing else fits.
+    for (const [x, limit] of [...line.map((x) => [x, 2]), ...line.map((x) => [x, 9])]) {
+      if (hours(picks, true) >= 14) break;
+      if (general(x) && queue.filter((q) => set.has(q.s.id) && general(q)).length >= limit) continue;
+      if (set.has(x.s.id) || x.r.minHours || x.r.overlay || covered(x.r) || (x.r.after && !x.r.after.every(met)) || (isCse(x) && cseCount() >= 3)) continue;
+      // A 4-hour theme class finishes the theme, so the second spot isn't needed.
+      if (x.r.pair && x.r.slots.some((s) => set.has(s.id))) continue;
+      const list = x.course ? keys.filter((k) => (k === x.course || base(k) === x.course) && ready(k, x.r)).slice(0, 3) : ways(x);
+      list.some((k) => take(x, k, true));
+    }
+    return { set, picks };
+  }
 
   // opts.track is the specialization the student chose. opts.keep is a plan to change as little as possible.
   function build(REQ, DATA, AUDIT, marked = [], opts = {}) {
@@ -246,18 +354,19 @@ window.DEGREE = (() => {
       // The audit decides which General Education parts are still open.
       for (const [r, x] of results) {
         if (r.need || x.marked) continue;
-        if (!AUDIT.ge.includes(r.id)) { if (x.list.length) x.need = 0; else results.delete(r); }
+        if (!AUDIT.ge.includes(r.id)) { if (x.list.length) x.need = 0; else if (AUDIT.geDone?.includes(r.id)) { x.need = 0; x.counted = true; } else results.delete(r); }
         else x.need ||= Math.min(3, r.hours);
       }
       AUDIT.met.forEach((m, i) => {
         const list = courses.filter((c) => m.codes.includes(`${c.code}|${c.term}`));
-        if (list.length) { list.forEach((c) => { c.fills = `m-${i}`; }); done.push({ id: `m-${i}`, group: m.group, name: m.name, courses: list }); }
+        // The same class can sit under two headings with the same name.
+        if (list.length && !done.some((d) => d.name === m.name && d.courses.length === list.length && d.courses.every((c) => list.includes(c)))) { list.forEach((c) => { c.fills = `m-${i}`; }); done.push({ id: `m-${i}`, group: m.group, name: m.name, courses: list }); }
       });
     }
     for (const r of REQ.requirements) {
       const x = results.get(r);
       if (!x) continue;
-      if (!x.need) { done.push({ id: r.id, group: r.group, name: r.name, courses: x.list, marked: x.marked, main: byAudit && r.kind ? undefined : r.options[0] }); continue; }
+      if (!x.need) { done.push({ id: r.id, group: r.group, name: r.name, courses: x.list, marked: x.marked, counted: x.counted, main: byAudit && r.kind ? undefined : r.options[0] }); continue; }
       const slots = r.kind ? cut(r, x.need) : r.slots;
       const entry = { ...r, hours: x.need, slots, taken: x.list };
       if (r.kind === "theme" || r.kind === "citizen") entry.pair = !x.list.length;
@@ -330,6 +439,8 @@ window.DEGREE = (() => {
     const first = posted[0];
     const plan = {};
     let picks = {};
+    const filled = [];
+    const unlisted = AUDIT.unlisted?.hours ?? 0;
     let terms;
     let keep = opts.keep;
     if (AUDIT.suggested && !keep) {
@@ -355,8 +466,19 @@ window.DEGREE = (() => {
       const late = (x) => old[x.s.id]?.term ?? "";
       open.sort((a, b) => Boolean(a.course) - Boolean(b.course) || (keep ? (late(a) < late(b) ? 1 : -1) : 0));
       for (const c of wants) if (!queue.some((x) => x.course && base(x.course) === c)) open.shift().course = c;
-      const can = new Set([...have, ...now.keys(), ...queue.filter((x) => x.course).flatMap((x) => [x.course, base(x.course)])]);
+      // With only a few ways to fill a spot, later classes wait for it even before one is picked.
+      const gives = (x) => (x.course ? [x.course, base(x.course)] : byAudit && x.r.slots.length === 1 && !x.r.ranges?.length && x.r.options.length < 4 ? x.r.options : []);
+      const can = new Set([...have, ...now.keys(), ...queue.flatMap(gives)]);
       const possible = (g) => g.some((c) => can.has(c));
+      if (byAudit) {
+        // A class that later ones depend on goes ahead of others at its level.
+        const order = new Map(queue.map((x) => [x, x.r.rank]));
+        for (const x of queue) {
+          const opens = queue.filter((o) => o !== x && o.course && [...(REQ.prereqs[o.course] ?? REQ.prereqs[base(o.course)])?.before ?? []].some((g) => !g.some((c) => have.has(c) || now.has(c)) && g.some((c) => gives(x).includes(c))));
+          if (opens.length) order.set(x, Math.min(x.r.rank, ...opens.map((o) => o.r.rank - 0.6)));
+        }
+        queue.sort((a, b) => order.get(a) - order.get(b));
+      }
       // How many classes in a plan come before something they need.
       const early = (p) => slots.reduce((n, { s }) => {
         const v = p[s.id];
@@ -372,10 +494,11 @@ window.DEGREE = (() => {
       const free = termsFrom(first, 60).filter((t) => !isSummer(t) && !away[t]);
       const end = free[free.length - 1];
       // A capstone waits for 85 hours, or for everything else when the plan never gets that high.
-      const most1 = byAudit ? total(courses) + queue.filter((x) => !x.r.minHours).reduce((n, x) => n + x.s.hours, 0) : Infinity;
+      const most1 = byAudit ? total(courses) + unlisted + queue.filter((x) => !x.r.minHours).reduce((n, x) => n + x.s.hours, 0) : Infinity;
       // Two classes that must be taken together, like a lecture and its separate lab.
       const asks = (a, b) => [a, base(a)].some((k) => REQ.prereqs[k]?.with?.some((g) => g.includes(b) || g.includes(base(b))));
       const together = (a, b) => byAudit && asks(a, b) && asks(b, a);
+      let pinned = false;
       const arrange = (most, mostCse) => {
         const waiting = queue.filter((x) => !fixed.has(x.s.id));
         const placed = new Map();
@@ -383,11 +506,11 @@ window.DEGREE = (() => {
         let settled = 0;
         for (const x of queue.filter((q) => fixed.has(q.s.id))) { plan[x.s.id] = { course: x.course, term: first }; settled += x.s.hours; if (x.course) { placed.set(x.course, first); placed.set(base(x.course), first); } }
         let count = 0;
-        let earned = total(courses.filter((c) => c.status === "done"));
+        let earned = unlisted + total(courses.filter((c) => c.status === "done"));
         for (const t of free) {
           if (!waiting.length) break;
           count++;
-          if (t === first && keep) { earned += settled; continue; }
+          if (t === first && (keep || pinned)) { earned += settled; continue; }
           const taking = courses.filter((c) => c.status !== "done" && termCode(c.term) === t);
           let hours = total(taking);
           let cse = taking.filter((c) => c.code.startsWith("CSE")).length;
@@ -413,7 +536,7 @@ window.DEGREE = (() => {
             if (i < 0) break;
             const [x] = waiting.splice(i, 1);
             plan[x.s.id] = { course: x.course, term: t };
-            if (x.course) { placed.set(x.course, t); placed.set(base(x.course), t); }
+            gives(x).forEach((c) => placed.set(c, t));
             hours += x.s.hours;
             here += x.s.hours;
             if (isCse(x)) cse++;
@@ -435,21 +558,40 @@ window.DEGREE = (() => {
       };
       // A heavier semester is only worth it when it saves a whole one.
       if (simple) Object.assign(plan, swapped);
-      const tries = simple ? [] : [[16, 3], [16, 4], [17, 3], [17, 4]].map(([most, mostCse]) => arrange(most, mostCse));
-      if (!simple) Object.assign(plan, tries.reduce((a, b) => (b.count < a.count ? b : a)).plan);
+      // Between plans that take the same time, the one that stays full time in every semester is better.
+      const lightest = (p) => { const load = {}; for (const x of queue) load[p[x.s.id].term] = (load[p[x.s.id].term] ?? 0) + x.s.hours; return Math.min(12, ...Object.entries(load).filter(([t]) => t !== first).map((e) => e[1])); };
+      const shortest = () => [[16, 3], [16, 4], [17, 3], [17, 4], ...(byAudit ? [[15, 4], [14, 4], [13, 4]] : [])].map(([most, mostCse]) => arrange(most, mostCse)).reduce((a, b) => (b.count < a.count || (byAudit && b.count === a.count && lightest(b.plan) > lightest(a.plan)) ? b : a)).plan;
+      if (!simple) Object.assign(plan, shortest());
       if (keep) {
         const gone = new Set(queue.filter((x) => old[x.s.id]?.course && old[x.s.id].course !== x.course).map((x) => base(old[x.s.id].course)));
         queue.forEach((x) => x.course && gone.delete(base(x.course)));
         picks = Object.fromEntries(Object.entries(keep.picks ?? {}).map(([t, list]) => [t, list.filter((p) => !gone.has(base(p.split("|")[0])))]));
       } else if (first && DATA.terms[first]) {
-        const codes = slots.map(({ s }) => plan[s.id]).filter((v) => v.term === first && v.course).map((v) => v.course);
-        picks = { [first]: pickTimes(codes, DATA.terms[first].courses) };
+        const full = fillFirst({ REQ, DATA, AUDIT, first, plan, queue, courses, have, now, isCse, earned: unlisted + total(courses) });
+        picks = { [first]: full.picks };
+        // The coming semester is now set, so the rest is arranged around it.
+        for (const x of queue) if (full.set.has(x.s.id)) { if (!x.course) filled.push(x.s.id); x.course = full.set.get(x.s.id); fixed.set(x.s.id, first); }
+        // Choices the student still has to make keep their place here when there's room.
+        let load = queue.reduce((n, x) => n + (fixed.has(x.s.id) ? x.s.hours : 0), 0);
+        for (const x of queue) if (!x.course && plan[x.s.id].term === first && load + x.s.hours <= 17) { fixed.set(x.s.id, first); load += x.s.hours; }
+        pinned = true;
+        const ends = (p) => Object.values(p).map((v) => v.term).sort().pop();
+        let next = shortest();
+        if (ends(next) > ends(plan)) {
+          // Waiting on a required class whose times didn't fit would add a semester, so it stays in this one.
+          const stay = queue.filter((x) => x.course && plan[x.s.id].term === first && !fixed.has(x.s.id));
+          if ([...queue.filter((x) => fixed.has(x.s.id)), ...stay].reduce((n, x) => n + x.s.hours, 0) <= 18) {
+            stay.forEach((x) => fixed.set(x.s.id, first));
+            next = shortest();
+          }
+        }
+        Object.assign(plan, next);
       }
     }
     const lastUsed = Object.values(plan).map((v) => v.term).sort().pop() ?? first;
     terms = termsFrom(first, 60);
     terms = terms.slice(0, Math.max(9, terms.indexOf(lastUsed) + (AUDIT.suggested ? 1 : 4)));
-    return { left, done, courses, have, now, away, plan, picks, spec, inSpec, spill, byAudit, requirements: REQ.requirements, prereqs: REQ.prereqs, degreeHours: REQ.degreeHours, terms: terms.map((code) => ({ code, name: termName(code) })) };
+    return { left, done, courses, have, now, away, plan, picks, filled, pages: pagesFor(REQ, AUDIT), spec, inSpec, spill, byAudit, requirements: REQ.requirements, prereqs: REQ.prereqs, degreeHours: REQ.degreeHours, terms: terms.map((code) => ({ code, name: termName(code) })) };
   }
 
   const join = (items, word) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items[items.length - 1]}`);
