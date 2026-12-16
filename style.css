@@ -126,6 +126,13 @@ h1 svg { width: 34px; height: 34px; }
 .badge.ok { background: #1f7a4c; } .badge.now { background: #c9750a; }
 
 /* What I Need */
+.info { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; } .info span { font-size: .7em; } .info:hover { text-decoration-thickness: 3px; }
+.need { padding: 18px 22px; margin-bottom: 28px; display: grid; gap: 10px; } .need label { font: 700 22px/1.15 var(--slab); }
+.need-row { display: flex; gap: 10px; } .need-row input { flex: 1 1 auto; min-width: 0; max-width: 360px; padding: 8px 14px; border: 2px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; font-size: 16px; min-height: 44px; }
+#need-answer:empty { display: none; }
+.verdict { background: var(--sunk); border-radius: 10px; padding: 12px 16px; display: grid; gap: 4px; justify-items: start; } .verdict > b { font-size: 18px; } .verdict .btn { margin-top: 8px; }
+.verdict.yes { background: var(--ok-tint); } .verdict.yes > b { color: var(--ok); } .verdict.no { background: var(--warn-tint); } .verdict.no > b { color: var(--warn); }
+.pick-one { margin-top: 14px; font-size: 15px; color: var(--soft); } .pick-one b { color: var(--ink); }
 .split { display: grid; grid-template-columns: 376px minmax(0, 1fr); gap: 32px; align-items: start; }
 .seg { display: grid; grid-template-columns: 1fr .75fr 1.6fr; background: var(--sunk); border-radius: 12px; padding: 4px; }
 .seg button { border: 0; background: none; min-height: 42px; border-radius: 9px; cursor: pointer; font-weight: 700; color: var(--soft); }

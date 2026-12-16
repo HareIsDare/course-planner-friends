@@ -61,7 +61,7 @@
 
   const posted = Object.keys(DATA.terms).sort();
   const termCodes = posted.some((c) => !AWAY[c]) ? posted.filter((c) => !AWAY[c]) : posted;
-  const ui = { filter: "left", req: REQ.left[0]?.id, term: termCodes[0], open: new Set(), search: "", seatsOnly: false, readyOnly: true, online: false };
+  const ui = { filter: "left", req: REQ.left[0]?.id, term: termCodes[0], open: new Set(), search: "", seatsOnly: false, readyOnly: true, online: false, need: "", needNow: false };
 
   // With only one class to choose from, show its times right away.
   for (const r of REQ.left) if (r.options.length === 1) ui.open.add(`${r.id}|${r.options[0]}`);
@@ -379,6 +379,117 @@
       h("div", { class: "wrap" }, h("h2", null, title), text ? h("p", null, text) : null, extra ? h("div", { class: "btns" }, extra) : null));
   }
 
+  // Opens one class on OSU's own Class Search, which says what it's about. Classes OSU hasn't listed yet stay plain text.
+  function classLink(code, term) {
+    for (const t of [term, ...termCodes]) {
+      const key = courseAt(code, t) ? code : keysFor(code, t)[0];
+      if (!key) continue;
+      const [subject, number] = key.split(" ");
+      const href = `https://classes.osu.edu/#/?q=${encodeURIComponent(number)}&subject=${subject.toLowerCase()}&campus=col&term=${t}&p=1`;
+      return h("a", { class: "info", href, target: "_blank", rel: "noopener noreferrer", title: `What ${code} is about, on OSU's Class Search`, "aria-label": `${code}, see what it's about on OSU's Class Search in a new tab` }, code, h("span", { "aria-hidden": "true" }, "\u00a0↗"));
+    }
+    return code;
+  }
+
+  // ---------- Do I need this class? ----------
+  const listText = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+  const sameClass = (a, b) => Boolean(a && b) && base(a) === base(b);
+  const planFor = (r) => live().filter((s) => s.req.id === r.id).map((s) => state.slots[s.id].course).filter(Boolean);
+  const hasRoom = (r) => live().some((s) => s.req.id === r.id && !state.slots[s.id].course);
+  function fits(r, code, c) {
+    if ([...r.options, ...(r.also ?? [])].some((o) => o === code || o === base(code))) return true;
+    if (r.kind === "cse-elective") return /^CSE [345]\d{3}/.test(code) && !/H$/.test(code) && !REQ.cseElectiveExclude.includes(base(code));
+    if (!c || honors(code, c)) return false;
+    if (r.kind === "theme") return c.themes.length > 0;
+    return (r.kind === "ge" || r.kind === "citizen") && Boolean(c.ge?.includes(r.id)) && c.max >= 3;
+  }
+  function needFor(code) {
+    const a = findNeed(code);
+    // Ohio's civic literacy law starts with Spring 2030 graduates.
+    if (!a.ok && /^CIVICLL /.test(code)) a.text += " Ohio requires a civic literacy class if you graduate in Spring 2030 or later, so ask your advisor if that's you.";
+    return a;
+  }
+  function findNeed(code) {
+    const c = termCodes.map((t) => courseAt(code, t) ?? courseAt(keysFor(code, t)[0], t)).find(Boolean);
+    const mine = COURSES.find((x) => sameClass(x.code, code));
+    if (mine) {
+      const used = REQ.done.find((r) => r.id === mine.fills && r.id !== "extra") ?? REQ.left.find((r) => r.id === mine.fills);
+      const counts = used ? ` It counts for ${cap(used.name)}.` : "";
+      return mine.status === "done"
+        ? { ok: false, title: "You Already Took This", text: `It's on your audit, so you don't need it again.${counts}` }
+        : { ok: false, title: "You're Taking This Now", text: `You don't need to sign up for it again.${counts}` };
+    }
+    const slot = live().find((s) => sameClass(state.slots[s.id].course, code));
+    if (slot) return { ok: true, c, req: slot.req, title: "Yes, It's in Your Plan", text: `It counts for ${cap(slot.req.name)} in ${termName(state.slots[slot.id].term)}.` };
+    const open = REQ.left.filter((r) => fits(r, code, c) && (r.kind !== "theme" || !c || themeFits(code, c, r)));
+    const room = open.filter(hasRoom);
+    if (room.length) {
+      return { ok: true, c, req: room[0], title: "Yes, You Can Use This", text: `It can count for ${room.map((r) => cap(r.name)).join(" or ")}, which you still need.${room.length > 1 ? " Most classes only count once." : ""}` };
+    }
+    if (open.length) {
+      const taken = planFor(open[0]);
+      const hours = live().filter((s) => s.req.id === open[0].id).reduce((n, s) => n + slotHours(s), 0);
+      if (open[0].kind && hours < open[0].hours && !open[0].pair) {
+        return { ok: false, unsure: true, c, req: open[0], title: "You Might Need This", text: `${listText(taken)} ${taken.length > 1 ? "give" : "gives"} you ${hours} of the ${open[0].hours} hours for ${cap(open[0].name)}. Ask your advisor how to cover the rest.` };
+      }
+      return { ok: false, c, req: open[0], title: "Not With Your Current Plan", text: `${listText(taken)} already ${taken.length > 1 ? "cover" : "covers"} ${cap(open[0].name)} in your plan. You'd only take this one as a replacement.` };
+    }
+    const covered = REQ.done.find((d) => { const r = REQ.requirements.find((x) => x.id === d.id); return r && fits(r, code, c); });
+    if (covered) {
+      const from = covered.courses.map((x) => x.code);
+      const now = covered.courses.some((x) => x.status !== "done");
+      return { ok: false, title: "You Don't Need This", text: from.length ? `${now ? "You're already covering" : "You already have credit for"} ${cap(covered.name)} with ${listText(from)}.` : `You marked ${cap(covered.name)} as done.` };
+    }
+    const theme = c && !honors(code, c) && REQ.left.find((r) => r.kind === "theme" && fits(r, code, c));
+    if (theme) return { ok: false, title: "It Doesn't Fit Your Theme", text: "It's a theme class, but it doesn't go with the theme classes you already have. Open Choice Theme below to see ones that do." };
+    if (!c && !REQ.requirements.some((r) => r.options.includes(base(code)))) return { ok: false, unsure: true, title: "Not Sure", text: "It isn't in this planner's class list. Check the number, or ask your advisor." };
+    return { ok: false, unsure: true, title: "Probably Not", text: `No requirement in this planner uses it. It may only add extra hours, so ask your advisor first.${AUDIT.oldGE ? " Your General Education rules aren't checked here." : ""}` };
+  }
+
+  const KNOWN = new Map();
+  for (const t of termCodes) for (const [k, c] of Object.entries(DATA.terms[t].courses)) KNOWN.set(k, c.title);
+  for (const r of REQ.requirements) for (const o of r.options) if (![...KNOWN.keys()].some((k) => base(k) === o)) KNOWN.set(o, cap(r.name));
+  for (const c of COURSES) if (!KNOWN.has(c.code)) KNOWN.set(c.code, c.title);
+  const SUBJECTS = [...new Set([...KNOWN.keys()].map((k) => k.split(" ")[0]))];
+  // Accepts "anthrop 2200", "ANTHROP2200" and "Anthropology 2200".
+  function readCode(text) {
+    const m = /^\s*([a-z]+)[\s-]*(\d{4}(?:\.\d+)?[a-z]?)\s*$/i.exec(text);
+    if (!m) return null;
+    const typed = m[1].toUpperCase();
+    const close = SUBJECTS.filter((s) => typed.length > 2 && (typed.startsWith(s) || s.startsWith(typed)));
+    const subject = SUBJECTS.includes(typed) ? typed : close.length === 1 ? close[0] : typed;
+    return `${subject} ${m[2].toUpperCase()}`;
+  }
+  function needAnswer() {
+    const text = ui.need.trim();
+    if (!text) return [];
+    const code = readCode(text);
+    if (!code) return /\d{4}/.test(text) || ui.needNow ? [h("p", null, "Type a class like ANTHROP 2200.")] : [];
+    const a = needFor(code);
+    const title = KNOWN.get(code) ?? KNOWN.get([...KNOWN.keys()].find((k) => base(k) === code));
+    const key = a.c && (courseAt(code, ui.term) ? code : keysFor(code, ui.term)[0]);
+    return [h("div", { class: `verdict ${a.ok ? "yes" : a.unsure ? "unsure" : "no"}` },
+      h("b", null, a.title), h("p", null, classLink(code, ui.term), title ? `, ${title.replace(/[.?!]$/, "")}. ` : ". ", a.text),
+      a.req && key ? h("button", { class: "btn", "aria-label": `See times for ${code}`, onclick: () => {
+        ui.req = a.req.id; ui.filter = "left"; ui.online = false; ui.seatsOnly = false; ui.readyOnly = false; ui.search = key; ui.open.add(`${a.req.id}|${key}`);
+        render();
+        const d = document.getElementById("detail");
+        d.scrollIntoView({ block: "start" });
+        d.querySelector("h2").focus({ preventScroll: true });
+      } }, "See Times") : null)];
+  }
+  function needBox() {
+    const out = h("div", { id: "need-answer", role: "status" }, needAnswer());
+    const show = () => out.replaceChildren(...needAnswer());
+    return h("form", { class: "card need", onsubmit: (e) => { e.preventDefault(); ui.needNow = true; show(); } },
+      h("label", { for: "need" }, "Do I Need This Class?"),
+      h("div", { class: "need-row" },
+        h("input", { type: "search", id: "need", list: "need-list", autocomplete: "off", placeholder: "Try ANTHROP 2200", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); } }),
+        h("button", { class: "btn main" }, "Check")),
+      h("datalist", { id: "need-list" }, [...KNOWN].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
+      out);
+  }
+
   // ---------- What I need ----------
   function sectionRow(key, c, s, reqId, child, hasKids) {
     const on = (state.picks[ui.term] ?? []).includes(`${key}|${s.id}`);
@@ -410,6 +521,7 @@
     const loose = tops.some((s) => s.type === "Laboratory") && tops.some((s) => s.type === "Lecture");
     return h("div", null,
       loose ? h("p", { class: "note" }, "In-person lectures for this class may also need a lab from this list. OSU doesn't say which go together here, so check when you enroll.") : null,
+      shown.length > 1 ? h("p", { class: "pick-one" }, loose || shown.some((s) => kidsOf(c, s).length) ? null : h("b", null, "Pick One. "), "Each box is a separate section with its own teacher and room, so two can meet at the same time.") : null,
       h("div", { class: "secs" }, shown.map((s) => {
         const kids = kidsOf(c, s).filter((k) => !only || isOnline(k)).sort((a, b) => a.type.localeCompare(b.type) || order(a, b));
         return [sectionRow(key, c, s, reqId, false, new Set(kids.map((k) => k.type)).size), kids.map((k) => sectionRow(key, c, k, reqId, true, false))];
@@ -429,7 +541,7 @@
     return h("article", { class: `course${slot ? " mine" : ""}` },
       h("div", { class: "course-head" },
         h("div", { class: "course-name" },
-          h("h3", null, key),
+          h("h3", null, classLink(key, ui.term)),
           c ? h("p", null, c.title) : null,
           h("div", { class: "chips" },
             slot ? chip(`In Your Plan: ${termName(state.slots[slot.id].term)}`, "solid") : null,
@@ -444,6 +556,7 @@
             assign(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
           } }, "Put in Plan") : null,
           c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
+      open && !slot && !hasRoom(req) ? h("p", { class: "note" }, h("b", null, `${needFor(key).title}. `), needFor(key).text) : null,
       note ? h("p", { class: "note" }, note) : null,
       open && c ? [pastGrades(key), sectionList(key, c, req.id), h("details", null, h("summary", null, "About This Class"), h("p", null, c.about, c.prereq ? ` ${c.prereq}` : ""))] : null);
   }
@@ -588,6 +701,7 @@
         tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
         AUDIT.oldGE ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
         short > 0 ? h("p", { class: "tip" }, h("b", null, `You'll Also Need ${hrs(short)} of Anything. `), `The degree takes ${REQ.degreeHours} hours in total.`) : null,
+        needBox(),
         h("div", { class: "split" },
           h("section", { class: "list", "aria-label": "Requirements" },
             h("div", { class: "seg" },
@@ -671,7 +785,7 @@
           const c = courseAt(k, ui.term);
           const req = reqForCourse(k);
           return h("article", { class: "card pick" },
-            h("div", { class: `pick-top ${tint[k]}` }, h("h3", null, k), h("span", null, c ? hoursOf(c) : "")),
+            h("div", { class: `pick-top ${tint[k]}` }, h("h3", null, classLink(k, ui.term)), h("span", null, c ? hoursOf(c) : "")),
             h("div", { class: "pick-body" },
               c ? h("h4", null, c.title) : null,
               list.filter((p) => p.key === k).map((p) => p.s
@@ -681,7 +795,7 @@
                     /Lab|Recit/.test(p.s.type) ? null : pastGrades(k, p.s),
                     seatMeter(p.s), copyNumber(p.s.id))
                 : h("p", null, `Class ${p.id} is no longer listed.`)),
-              req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name))) : null,
+              req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name))) : h("p", { class: "note" }, h("b", null, `${needFor(k).title}. `), needFor(k).text),
               h("div", { class: "btns" },
                 req ? h("button", { class: "btn", "aria-label": `Change time for ${k}`, onclick: () => { ui.req = req.id; ui.open.add(`${req.id}|${k}`); ui.filter = "left"; ui.online = false; ui.toDetail = true; location.hash = "left"; } }, "Change Time") : null,
                 h("button", { class: "btn", "aria-label": `Remove ${k}`, onclick: () => dropCourse(k, ui.term) }, "Remove"))));
@@ -727,7 +841,7 @@
     return h("div", { class: `slot ${tone(s.req.group)}${v.course ? "" : " todo"}` },
       h("span", { class: "badge" }, h("b", null, slotHours(s)), h("small", null, slotHours(s) === 1 ? "hr" : "hrs")),
       h("div", { class: "slot-text" },
-        h("b", null, v.course ?? cap(s.req.name)),
+        h("b", null, v.course ? classLink(v.course, term) : cap(s.req.name)),
         h("small", null, v.course ? cap(s.req.name) : "Not Picked Yet"),
         ready && ready.state !== "ok" ? h("small", { class: "bad" }, ready.text) : null,
         missing ? h("small", { class: "bad" }, `Not Offered in ${termName(term)}`) : null,
