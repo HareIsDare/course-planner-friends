@@ -1,0 +1,4 @@
+# Audits, grades and backups are private. They never go in this project.
+*.pdf
+data/my-*.js
+*backup*.json

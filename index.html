@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Degree Plan</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 3c10 0 17 7 17 17s-7 17-17 17S3 31 3 21 9 3 20 3z' fill='%235a2a14'/%3E%3Cellipse cx='18' cy='14' rx='10' ry='7.5' fill='%23e0bd92'/%3E%3C/svg%3E">
+<!-- These fonts load when you're online. Offline, the page uses fonts already on the computer. -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Zilla+Slab:wght@600;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="style.css">
+<script src="colors.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>
+      <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3c10 0 17 7 17 17s-7 17-17 17S3 31 3 21 9 3 20 3z" fill="#4f2410"/><path d="M33 9c6 10 3 22-8 27 8-8 10-17 8-27z" fill="#38170a"/><ellipse cx="18" cy="14" rx="10" ry="7.5" fill="#e0bd92"/></svg>
+      My Degree Plan
+    </h1>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#left" data-tab="left">What I Need</a>
+      <a href="#schedule" data-tab="schedule">Schedule</a>
+      <a href="#plan" data-tab="plan">Semester Plan</a>
+      <a href="#classes" data-tab="classes">My Classes</a>
+    </nav>
+    <button class="paint" type="button" popovertarget="colors"><i aria-hidden="true"></i>Colors</button>
+  </div>
+</header>
+<section class="colors" id="colors" popover aria-label="Customize colors">
+  <h2>Pick Your Color</h2>
+  <p>Drag around the wheel. Closer to the middle is softer.</p>
+  <div id="wheel" role="slider" tabindex="0" aria-label="Color" aria-valuemin="0" aria-valuemax="360"><span></span></div>
+  <div id="swatches"></div>
+  <p>Very bright colors are darkened a little so the words stay easy to read.</p>
+</section>
+<main id="app"><p style="padding: 32px 24px; font-size: 18px">If this message stays here, you're looking at a preview that can't run the planner. Open index.html in Chrome or Edge instead.</p></main>
+<footer id="foot" class="foot"></footer>
+<div id="live" class="sr" aria-live="polite"></div>
+<script src="data/requirements.js"></script>
+<script src="data/classes.js"></script>
+<script src="data/ratings.js"></script>
+<script src="degree.js"></script>
+<script src="audit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

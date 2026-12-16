@@ -1,0 +1,960 @@
+(() => {
+  "use strict";
+  const DATA = window.CLASSES;
+  const D = window.DEGREE;
+  const app = document.getElementById("app");
+
+  if (!window.REQUIREMENTS || !DATA || !D || !window.AUDIT_READER) {
+    app.textContent = "Some files are missing. Check the data folder, then double-click “Update classes” and reload this page.";
+    return;
+  }
+
+  // ---------- Saved choices ----------
+  // Everything is saved in this browser only. Adding ?visitor to the address shows what a new person sees,
+  // with its own separate storage, so it can't change your plan.
+  const VISITOR = /[?&]visitor\b/.test(location.search);
+  const keyName = (name) => `${VISITOR ? "visitor-" : ""}degree-planner-${name}`;
+  const KEYS = { state: keyName("v1"), audit: keyName("audit"), marked: keyName("marked"), gpa: keyName("gpa"), grades: keyName("show-grades") };
+  const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+
+  // An uploaded audit comes first. Without one, the planner uses the private files in the data folder, if they're there.
+  const SAVED = read(KEYS.audit);
+  const OWN = !VISITOR && Boolean(window.MY_AUDIT);
+  const AUDIT = SAVED?.audit ?? (OWN ? window.MY_AUDIT : { courses: [] });
+  const NEW = !SAVED && !OWN;
+  const GRADES = SAVED ? SAVED.grades ?? null : OWN ? window.MY_GRADES ?? null : null;
+  const marked = read(KEYS.marked) ?? [];
+  const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked);
+  const REQ = { ...window.REQUIREMENTS, left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
+  const COURSES = PLAN.courses.map((c) => ({ ...c, grade: c.grade ?? GRADES?.grades?.[c.code] }));
+  const SLOTS = REQ.left.flatMap((r) => r.slots.map((s) => ({ ...s, req: r })));
+
+  // Semesters away keep their place on the page, and their classes move to the next ones available.
+  const AWAY = PLAN.away;
+  const awayKey = Object.keys(AWAY).sort().join();
+  const regular = REQ.planTerms.filter((t) => !/Summer/.test(t.name)).map((t) => t.code);
+  const free = regular.filter((c) => !AWAY[c]);
+  const moved = (term) => free[regular.indexOf(term)] ?? term;
+
+  function freshState() {
+    return { slots: JSON.parse(JSON.stringify(PLAN.plan)), picks: JSON.parse(JSON.stringify(REQ.draftPicks)), away: awayKey };
+  }
+  function loadState() {
+    const base = freshState();
+    const saved = read(KEYS.state);
+    if (!saved) return base;
+    for (const id in base.slots) {
+      const v = saved.slots?.[id];
+      if (!v) continue;
+      let term = v.term;
+      if ((saved.away ?? "") !== awayKey) term = saved.away ? (AWAY[term] ? free.find((c) => c > term) ?? term : term) : moved(term);
+      const taken = v.course && (PLAN.have.has(v.course) || PLAN.now.has(v.course));
+      base.slots[id] = { course: taken ? null : v.course ?? null, term: REQ.planTerms.some((t) => t.code === term) ? term : base.slots[id].term };
+    }
+    base.picks = saved.picks ?? base.picks;
+    return base;
+  }
+  let state = loadState();
+  function save() {
+    try { localStorage.setItem(KEYS.state, JSON.stringify(state)); } catch { say("Your browser isn't saving changes."); }
+  }
+
+  const posted = Object.keys(DATA.terms).sort();
+  const termCodes = posted.some((c) => !AWAY[c]) ? posted.filter((c) => !AWAY[c]) : posted;
+  const ui = { filter: "left", req: REQ.left[0]?.id, term: termCodes[0], open: new Set(), search: "", seatsOnly: false, readyOnly: true, online: false };
+
+  // With only one class to choose from, show its times right away.
+  for (const r of REQ.left) if (r.options.length === 1) ui.open.add(`${r.id}|${r.options[0]}`);
+
+  // ---------- Helpers ----------
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs ?? {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "style") el.style.cssText = v;
+      else if (k in el && typeof v === "boolean") el[k] = v;
+      else el.setAttribute(k, v);
+    }
+    el.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false));
+    return el;
+  }
+  const say = (text) => { document.getElementById("live").textContent = text; };
+  const base = (code) => code.replace(/\.\d+[A-Z]*$/, "");
+  const plural = (n, word, end = "s") => `${n} ${word}${n === 1 ? "" : end}`;
+  const termName = (code) => DATA.terms[code]?.name ?? REQ.planTerms.find((t) => t.code === code)?.name ?? code;
+  const courseAt = (key, term) => DATA.terms[term]?.courses[key];
+  const hoursOf = (c) => (c.min === c.max ? plural(c.max, "Hour") : `${c.min} to ${c.max} Hours`);
+  const isOpen = (s) => Boolean(s.seats && s.seats[0] < s.seats[1]);
+  const isOnline = (s) => s.mode === "Distance Learning";
+  const onlyOnline = () => ui.filter === "online" || ui.online;
+  const kidsOf = (c, s) => c.sections.filter((x) => x.auto.includes(s.id));
+  const topsOf = (c) => c.sections.filter((s) => !s.auto.some((a) => c.sections.some((x) => x.id === a)));
+  // Ways to take a class fully online. A lab or recitation that goes with a lecture has to be online too.
+  function onlineWays(c) {
+    const tops = topsOf(c);
+    const hasLecture = tops.some((s) => s.type === "Lecture");
+    return tops.filter((s) => isOnline(s) && s.type !== "Independent Study" && !(hasLecture && s.type === "Laboratory") && (!kidsOf(c, s).length || kidsOf(c, s).some(isOnline)));
+  }
+  const onlineOpen = (c) => onlineWays(c).filter((s) => isOpen(s) && (!kidsOf(c, s).length || kidsOf(c, s).some((k) => isOnline(k) && isOpen(k))));
+  const minutes = (t) => {
+    const m = /^(\d+):(\d+)\s*([ap])m$/i.exec(t ?? "");
+    return m ? (Number(m[1]) % 12 + (m[3].toLowerCase() === "p" ? 12 : 0)) * 60 + Number(m[2]) : null;
+  };
+  const DAYS = { M: "Mon", T: "Tue", W: "Wed", R: "Thu", F: "Fri", S: "Sat", U: "Sun" };
+  const dayText = (d) => [...d].map((x) => DAYS[x]).join(", ");
+  const shortTime = (m) => `${m.start.replace(/ [ap]m$/, "")} to ${m.end}`;
+  const realMeetings = (s) => s.meetings.filter((m) => m.days && minutes(m.start) !== null);
+
+  function keysFor(option, term) {
+    return Object.keys(DATA.terms[term]?.courses ?? {}).filter((k) => k === option || base(k) === option);
+  }
+
+  // ---------- Requirements ----------
+  const doneCodes = PLAN.have;
+  const nowCodes = PLAN.now;
+  // A 4-hour class finishes a theme by itself, so the second spot goes away.
+  const live = () => SLOTS.filter((s) => !s.req.pair || state.slots[s.id].course || !SLOTS.some((o) => o !== s && o.req === s.req && slotHours(o) >= 4));
+  const reqHours = (r) => (r.pair ? live().filter((s) => s.req === r).reduce((n, s) => n + slotHours(s), 0) : r.hours);
+
+  function plannedBy(term, inclusive) {
+    const set = new Set();
+    for (const s of SLOTS) {
+      const v = state.slots[s.id];
+      if (v.course && (inclusive ? v.term <= term : v.term < term)) { set.add(v.course); set.add(base(v.course)); }
+    }
+    return set;
+  }
+
+  // Prereq text that this student's math, General Education classes or class standing already covers.
+  const earned = COURSES.reduce((n, c) => n + c.hours, 0);
+  const has = (...codes) => codes.some((c) => doneCodes.has(c) || nowCodes.has(c));
+  const covers = [
+    [/^(English 1110|GE foundation writing|Completion of (the )?GE Foundation Writing)/i, has("ENGLISH 1110") || REQ.done.some((r) => r.id === "ge-writing")],
+    [/^(GE foundation natural sci|Completion of (the )?Natural Science)/i, has("PHYSICS 1250")],
+    [/^Soph/i, earned >= 30], [/^Jr/i, earned >= 60], [/^Math 10/i, has("MATH 1148", "MATH 1150", "MATH 1151")],
+  ];
+  function textLeft(text) {
+    const rest = text.replace(/^Prereq(?: or concur)?:\s*/i, "")
+      .split(/(?<=\.)\s+(?=[A-Z])/)
+      .filter((s) => !/^(Not open|Cross-?listed|GE |This course|Repeatable)/i.test(s) || /^GE foundation/i.test(s))
+      .join(" ").trim();
+    return rest && !covers.some(([re, ok]) => ok && re.test(rest)) ? rest : "";
+  }
+
+  function readiness(code, term, info) {
+    const rule = REQ.prereqs[code] ?? REQ.prereqs[base(code)];
+    if (!rule) {
+      // OSU leaves prereqs blank for these special-topic classes, which doesn't mean there are none.
+      if (/^CSE 5/.test(code) && !info?.prereq) return { state: "check", text: "Prereqs Not Listed, Ask CSE Advising" };
+      const left = info?.prereq ? textLeft(info.prereq) : "";
+      return left ? { state: "check", text: "Check the Prereqs", detail: info.prereq } : { state: "ok", text: "No Extra Prereqs Listed" };
+    }
+    const earlier = plannedBy(term, false);
+    const same = plannedBy(term, true);
+    const missing = [];
+    let usesNow = false;
+    const test = (groups, planned, sameTerm) => {
+      for (const g of groups ?? []) {
+        if (g.some((c) => doneCodes.has(c))) continue;
+        if (g.some((c) => nowCodes.has(c) && (sameTerm || nowCodes.get(c) < term))) { usesNow = true; continue; }
+        if (!g.some((c) => planned.has(c))) missing.push(g.length > 2 ? `${g[0]} or Similar` : g.join(" or "));
+      }
+    };
+    test(rule.before, earlier, false);
+    test(rule.with, same, true);
+    if (missing.length) return { state: "no", text: `Needs ${missing.join(", ")} First` };
+    if (rule.ask && !has(rule.ask.unless)) return { state: "check", text: rule.ask.text };
+    return { state: "ok", text: rule.ok ?? (usesNow ? "Ready After This Semester" : "Prereqs Met") };
+  }
+
+  const honors = (key, c) => /[HE]$/.test(key) || /Honors standing/i.test(c.prereq);
+  function themeFits(key, c, req) {
+    if (!c.themes.length || honors(key, c)) return false;
+    if (c.max >= 4) return true;
+    // A second 3-hour class has to match the first one's theme and come from another department.
+    const chosen = SLOTS.filter((s) => s.req === req).map((s) => state.slots[s.id].course).filter(Boolean);
+    if (chosen.includes(key)) return true;
+    const near = req.near ?? chosen.flatMap((k) => (termCodes.map((t) => courseAt(k, t)).find(Boolean)?.themes ?? []).map((theme) => ({ theme, not: k.split(" ")[0] })));
+    return c.max === 3 && (!near.length || near.some((n) => c.themes.some((t) => t.endsWith(n.theme)) && !key.startsWith(`${n.not} `)));
+  }
+
+  function optionsFor(req, term) {
+    const all = DATA.terms[term]?.courses ?? {};
+    const notTaken = (k) => !doneCodes.has(k) && !doneCodes.has(base(k)) && !nowCodes.has(k);
+    if (req.kind === "theme") return Object.keys(all).filter((k) => themeFits(k, all[k], req) && notTaken(k)).map((key) => ({ key, c: all[key] }));
+    if (req.kind === "ge" || req.kind === "citizen") return Object.keys(all).filter((k) => all[k].ge?.includes(req.id) && all[k].max >= 3 && !honors(k, all[k]) && notTaken(k)).map((key) => ({ key, c: all[key] }));
+    if (req.kind === "cse-elective") {
+      return Object.keys(all)
+        .filter((k) => /^CSE [345]/.test(k) && !/H$/.test(k) && !REQ.cseElectiveExclude.includes(base(k)) && notTaken(k))
+        .map((key) => ({ key, c: all[key] }));
+    }
+    return req.options.filter(notTaken).flatMap((o) => {
+      const keys = keysFor(o, term);
+      return keys.length ? keys.map((key) => ({ key, c: all[key] })) : [{ key: o, c: null }];
+    });
+  }
+
+  // A class fills one requirement only, so giving it to one slot clears it from any other.
+  function assign(key, reqId, term) {
+    const reqSlots = SLOTS.filter((s) => s.req.id === reqId);
+    const code = base(key);
+    const already = reqSlots.find((s) => state.slots[s.id].course && base(state.slots[s.id].course) === code);
+    for (const s of SLOTS) {
+      const v = state.slots[s.id];
+      if (s !== already && v.course && base(v.course) === code) v.course = null;
+    }
+    const slot = already ?? reqSlots.find((s) => !state.slots[s.id].course) ?? reqSlots.find((s) => state.slots[s.id].term === term) ?? reqSlots[0];
+    state.slots[slot.id] = { course: key, term };
+    return slot;
+  }
+  function reqForCourse(key) {
+    const held = SLOTS.find((s) => state.slots[s.id].course && base(state.slots[s.id].course) === base(key));
+    return held?.req ?? null;
+  }
+  function slotHours(s) {
+    const v = state.slots[s.id];
+    if (!v.course) return s.hours;
+    const c = courseAt(v.course, v.term) ?? termCodes.map((t) => courseAt(v.course, t) ?? courseAt(keysFor(v.course, t)[0], t)).find(Boolean);
+    return c ? c.max : s.hours;
+  }
+
+  // ---------- Schedule ----------
+  function picked(term) {
+    return (state.picks[term] ?? []).map((p) => {
+      const [key, id] = p.split("|");
+      const c = courseAt(key, term);
+      const s = c?.sections.find((x) => x.id === id);
+      return s ? { key, c, s } : { key, id, gone: true };
+    });
+  }
+  function addSection(key, s, term, reqId) {
+    const c = courseAt(key, term);
+    const kept = (state.picks[term] ?? []).filter((p) => {
+      const [k, id] = p.split("|");
+      if (k !== key) return true;
+      const other = c.sections.find((x) => x.id === id);
+      if (!other || other.type === s.type) return false;
+      return s.auto.length ? other.auto.some((a) => s.auto.includes(a)) : !other.auto.length;
+    });
+    state.picks[term] = [...kept, ...s.auto.filter((a) => c.sections.some((x) => x.id === a)).map((a) => `${key}|${a}`), `${key}|${s.id}`];
+    assign(key, reqId, term);
+    save();
+    say(`${key} added to ${termName(term)}`);
+    render();
+  }
+  // Some lectures come with both a lab and a recitation, and you need one of each.
+  function missingParts(list) {
+    return list.filter((p) => p.s).flatMap(({ key, c, s }) => [...new Set(kidsOf(c, s).map((k) => k.type))]
+      .filter((type) => !list.some((p) => p.key === key && p.s?.type === type))
+      .map((type) => ({ key, type: type.toLowerCase() })));
+  }
+  function dropCourse(key, term) {
+    state.picks[term] = (state.picks[term] ?? []).filter((p) => p.split("|")[0] !== key);
+    save();
+    say(`${key} removed`);
+    render();
+  }
+  function overlaps(a, b) {
+    return realMeetings(a).some((m) => realMeetings(b).some((n) =>
+      [...m.days].some((d) => n.days.includes(d)) && minutes(m.start) < minutes(n.end) && minutes(n.start) < minutes(m.end) && m.from <= n.to && n.from <= m.to));
+  }
+  function clashes(list) {
+    const out = [];
+    list.forEach((a, i) => list.slice(i + 1).forEach((b) => { if (a.s && b.s && overlaps(a.s, b.s)) out.push([a, b]); }));
+    return out;
+  }
+
+  // ---------- Shared pieces ----------
+  const SMALL = new Set(["and", "or", "of", "the", "a", "an", "to", "in", "for", "from", "with"]);
+  const cap = (text) => text.split(" ").map((w, i) => (i && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+  const hrs = (n) => plural(n, "Hour");
+  const TONES = { "CSE core": "red", "CSE choices": "plum", "Math, science and engineering": "teal", "General education": "gold", "Technical electives": "blue", "College of Engineering": "blue" };
+  const tone = (group) => `tone-${TONES[group] ?? "gray"}`;
+  const chip = (text, kind) => h("span", { class: `chip ${kind ?? ""}` }, text);
+
+  function readyChip(r) {
+    return chip(r.text, r.state === "ok" ? "good" : "warn");
+  }
+
+  function dayDots(days) {
+    return h("span", { class: "dots", role: "img", "aria-label": dayText(days) },
+      ["M", "T", "W", "R", "F"].map((d) => h("i", { class: days.includes(d) ? "on" : "", "aria-hidden": "true" }, d === "R" ? "Th" : d)));
+  }
+
+  function seatMeter(s) {
+    if (!s.seats) return h("div", { class: "seat" }, h("span", null, "Seats Not Listed"));
+    const [taken, limit, wait] = s.seats;
+    const open = Math.max(0, limit - taken);
+    const pct = limit ? Math.min(100, (taken / limit) * 100) : 100;
+    return h("div", { class: `seat${open ? open <= 5 ? " low" : "" : " none"}` },
+      h("span", null, open ? h("b", null, `${open} Open`) : h("b", null, "Full"), limit ? ` of ${limit}` : "", wait ? `, ${wait} waiting` : ""),
+      h("div", { class: "meter", "aria-hidden": "true" }, h("i", { style: `width:${pct}%` })));
+  }
+
+  // Links to each teacher's own Rate My Professors page when it's known, or a search at Ohio State when it isn't.
+  // No ratings are copied into the planner.
+  function teachers(s, key) {
+    if (!s.teachers.length) return "Instructor Not Listed";
+    return s.teachers.map((name) => {
+      const page = window.RATINGS?.[name];
+      const known = page && key.startsWith(`${page.subject} `) ? page : null;
+      const words = name.split(" ").filter((w) => !/^(Jr|Sr|II|III|IV)\.?$/i.test(w));
+      const find = encodeURIComponent([...new Set([words[0], words[words.length - 1]])].join(" "));
+      const href = `https://www.ratemyprofessors.com/${known ? `professor/${known.id}` : `search/professors/724?q=${find}`}`;
+      const [text, tip] = !known ? ["Search Ratings", `No page was found for ${name}, so this searches Ohio State by name`]
+        : known.sure ? ["Ratings", `${name}'s page, matched by name and course`]
+        : ["Likely Match", `Same name and department as ${name}, but no reviews for this course were found`];
+      return h("span", { class: "prof" }, h("b", null, name), " ",
+        h("a", { href, target: "_blank", rel: "noopener noreferrer", title: tip, "aria-label": `${text}: ${tip}. Opens Rate My Professors in a new tab` }, `${text}\u00a0↗`));
+    });
+  }
+
+  // The campus picture is drawn here so the page works offline.
+  function scene() {
+    const win = (x, y, w, t) => `<path class="lit" d="M${x} ${y + t}v-${t - w / 2}a${w / 2} ${w / 2} 0 0 1 ${w} 0v${t - w / 2}z"/>`;
+    const row = (from, n, gap, y, w, t) => Array.from({ length: n }, (_, i) => win(from + i * gap, y, w, t)).join("");
+    const tree = (x, y, r, c) => `<g><path class="trunk" d="M${x - 4} ${y}h8v${r * 1.5}h-8z"/><circle class="${c}" cx="${x}" cy="${y - r * 0.3}" r="${r}"/><circle class="${c}" cx="${x - r * 0.75}" cy="${y + r * 0.25}" r="${r * 0.68}"/><circle class="${c}" cx="${x + r * 0.75}" cy="${y + r * 0.2}" r="${r * 0.72}"/></g>`;
+    const box = h("div", { class: "scene", "aria-hidden": "true" });
+    box.innerHTML = `<svg viewBox="0 0 1440 420">
+      <circle class="sun" cx="838" cy="190" r="112"/>
+      <path class="cloud" d="M560 118h190a17 17 0 0 0 0-34h-34a34 34 0 0 0-64-10a24 24 0 0 0-42 10h-50a17 17 0 0 0 0 34zM1230 84h150a14 14 0 0 0 0-28h-30a27 27 0 0 0-52-7a20 20 0 0 0-34 7h-34a14 14 0 0 0 0 28z"/>
+      <path class="far" d="M-3000 330H420q90-56 190-30q80-58 180-18q110-54 220 6h300q90-46 170-12h900v160H-3000z"/>
+      ${tree(700, 318, 40, "leaf-far")}${tree(790, 324, 34, "leaf-far")}${tree(1392, 306, 52, "leaf-far")}
+      <path class="roof" d="M862 232l36-58h356l36 58z"/>
+      <path class="wall" d="M874 230h404v152H874z"/>
+      <path class="shade" d="M1150 230h128v152h-128z"/>
+      <path class="roof" d="M888 230l52-66l52 66zM1160 230l52-66l52 66z"/>
+      <path class="wall" d="M900 228h80v154h-80z"/><path class="shade" d="M1172 228h80v154h-80z"/>
+      <path class="wall" d="M1030 96h92v286h-92z"/><path class="shade" d="M1084 96h38v286h-38z"/>
+      <path class="roof" d="M1020 98l56-92l56 92z"/><path class="edge" d="M1020 98h112v9h-112zM874 230h156v6H874zM1122 230h156v6h-156z"/>
+      <path class="pole" d="M1074 -22h4v34h-4z"/><path class="flag" d="M1078 -22q14-6 26 0t20 0v17q-10 5-22 0t-24 0z"/>
+      <circle class="clock" cx="1076" cy="140" r="23"/><path class="hand" d="M1076 125v15l11 7"/>
+      ${row(1046, 3, 22, 184, 14, 34)}${row(1046, 3, 22, 242, 14, 34)}
+      ${row(914, 3, 22, 250, 13, 34)}${row(914, 3, 22, 312, 13, 36)}${row(1186, 3, 22, 250, 13, 34)}${row(1186, 3, 22, 312, 13, 36)}
+      ${row(994, 1, 22, 250, 15, 34)}${row(994, 1, 22, 312, 15, 36)}${row(1140, 1, 22, 250, 15, 34)}${row(1140, 1, 22, 312, 15, 36)}
+      <path class="door" d="M1056 382v-42a20 20 0 0 1 40 0v42z"/>
+      <path class="lawn" d="M-3000 384H760q320-18 680 0h900v60H-3000z"/>
+      <path class="path" d="M1058 380h36q-20 22-130 42H792q230-16 266-42z"/>
+      ${tree(842, 336, 36, "leaf")}${tree(1324, 330, 44, "leaf")}${tree(1414, 344, 34, "leaf")}
+    </svg>`;
+    return box;
+  }
+
+  function hero(title, text, extra, cls) {
+    return h("section", { class: `hero ${cls ?? ""}` }, scene(),
+      h("div", { class: "wrap" }, h("h2", null, title), text ? h("p", null, text) : null, extra ? h("div", { class: "btns" }, extra) : null));
+  }
+
+  // ---------- What I need ----------
+  function sectionRow(key, c, s, reqId, child, hasKids) {
+    const on = (state.picks[ui.term] ?? []).includes(`${key}|${s.id}`);
+    const times = realMeetings(s);
+    const clash = !on && picked(ui.term).find((p) => p.s && p.key !== key && overlaps(p.s, s));
+    const session = s.session && s.session !== "Regular Academic Term" ? `, ${s.session}` : "";
+    return h("div", { class: `sec${child ? " child" : ""}${on ? " on" : ""}` },
+      h("div", { class: "time" }, times.length
+        ? times.map((m) => h("div", null, dayDots(m.days), h("b", null, shortTime(m))))
+        : h("b", null, isOnline(s) ? "Online, Any Time" : "Time Not Set"),
+        times.length && isOnline(s) ? h("small", { class: "where" }, "Online") : null,
+        /Hybrid|Enhanced/.test(s.mode) ? h("small", { class: "where" }, "Partly Online") : null),
+      h("div", { class: "who" }, teachers(s, key),
+        h("small", null, `${s.type}${session}, Class ${s.id}`, s.meetings[0]?.place && times.length ? `, ${s.meetings[0].place}` : ""),
+        clash ? h("small", { class: "bad" }, `Overlaps ${clash.key} in your schedule`) : null),
+      seatMeter(s),
+      h("div", { class: "act" }, hasKids
+        ? h("small", null, hasKids > 1 ? "Pick One of Each Below" : "Pick a Time Below")
+        : on
+          ? h("button", { class: "btn", onclick: () => dropCourse(key, ui.term), "aria-label": `Remove ${key} class ${s.id}` }, "Remove")
+          : h("button", { class: "btn main", onclick: () => addSection(key, s, ui.term, reqId), "aria-label": `Add ${key} class ${s.id}` }, "Add")));
+  }
+
+  function sectionList(key, c, reqId) {
+    const only = onlyOnline();
+    const tops = only ? onlineWays(c) : topsOf(c);
+    const order = (a, b) => isOpen(b) - isOpen(a) || (minutes(realMeetings(a)[0]?.start) ?? 0) - (minutes(realMeetings(b)[0]?.start) ?? 0);
+    const shown = tops.sort(order).filter((s) => !ui.seatsOnly || isOpen(s));
+    const loose = tops.some((s) => s.type === "Laboratory") && tops.some((s) => s.type === "Lecture");
+    return h("div", null,
+      loose ? h("p", { class: "note" }, "In-person lectures for this class may also need a lab from this list. OSU doesn't say which go together here, so check when you enroll.") : null,
+      h("div", { class: "secs" }, shown.map((s) => {
+        const kids = kidsOf(c, s).filter((k) => !only || isOnline(k)).sort((a, b) => a.type.localeCompare(b.type) || order(a, b));
+        return [sectionRow(key, c, s, reqId, false, new Set(kids.map((k) => k.type)).size), kids.map((k) => sectionRow(key, c, k, reqId, true, false))];
+      })));
+  }
+
+  function courseRow({ key, c }, req) {
+    const ready = readiness(key, ui.term, c);
+    const id = `${req.id}|${key}`;
+    const open = ui.open.has(id);
+    const slot = SLOTS.find((s) => s.req.id === req.id && state.slots[s.id].course && base(state.slots[s.id].course) === base(key));
+    const note = REQ.courseNotes[key] ?? REQ.courseNotes[base(key)];
+    const usable = c ? c.sections.filter((s) => s.type !== "Independent Study") : [];
+    const openCount = usable.filter(isOpen).length;
+    const ways = c ? onlineWays(c) : [];
+    const waysOpen = c ? onlineOpen(c).length : 0;
+    return h("article", { class: `course${slot ? " mine" : ""}` },
+      h("div", { class: "course-head" },
+        h("div", { class: "course-name" },
+          h("h3", null, key),
+          c ? h("p", null, c.title) : null,
+          h("div", { class: "chips" },
+            slot ? chip(`In Your Plan: ${termName(state.slots[slot.id].term)}`, "solid") : null,
+            c ? chip(hoursOf(c)) : chip(`Not Offered in ${termName(ui.term)}`, "warn"),
+            readyChip(ready),
+            ways.length ? chip(waysOpen ? `Online: ${waysOpen} of ${plural(ways.length, "Section")} Open` : "Online: Full", waysOpen ? "web" : "warn") : null,
+            c && !onlyOnline() ? openCount ? chip(`${openCount} of ${plural(usable.length, "Section")} Open`) : chip("No Open Seats", "warn") : null,
+            req.kind === "theme" && c ? c.themes.map((t) => chip(t.replace("GEN Theme: ", ""), "tint")) : null)),
+        h("div", { class: "btns" },
+          !slot ? h("button", { class: "btn", "aria-label": `Put ${key} in my plan`, onclick: () => {
+            const target = SLOTS.find((s) => s.req.id === req.id && !state.slots[s.id].course) ?? SLOTS.find((s) => s.req.id === req.id);
+            assign(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
+          } }, "Put in Plan") : null,
+          c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
+      note ? h("p", { class: "note" }, note) : null,
+      open && c ? [sectionList(key, c, req.id), h("details", null, h("summary", null, "About This Class"), h("p", null, c.about, c.prereq ? ` ${c.prereq}` : ""))] : null);
+  }
+
+  function detailPanel() {
+    const req = REQ.left.find((r) => r.id === ui.req) ?? REQ.left[0];
+    if (!req) return h("section", { class: "card detail", id: "detail" }, h("div", { class: "detail-body" }, h("h2", { tabindex: "-1" }, "Nothing Left to Pick"), h("p", null, "Every requirement here is done or in progress. Ask your advisor to confirm before you apply to graduate.")));
+    let options = optionsFor(req, ui.term);
+    const only = onlyOnline();
+    if (only) options = options.filter(({ c }) => c && onlineWays(c).length);
+    const many = options.length > 6;
+    const total = options.length;
+    if (many) {
+      const q = ui.search.trim().toLowerCase();
+      options = options.filter(({ key, c }) =>
+        (!q || `${key} ${c?.title ?? ""}`.toLowerCase().includes(q)) &&
+        (!ui.readyOnly || (c && readiness(key, ui.term, c).state === "ok")));
+    }
+    const hasSeat = (c) => Boolean(c) && (only ? onlineOpen(c).length > 0 : c.sections.some(isOpen));
+    const rank = ({ key, c }) => (c ? 0 : 4) + (readiness(key, ui.term, c).state === "ok" ? 0 : 2) + (hasSeat(c) ? 0 : 1);
+    options = options.map((o) => [rank(o), o]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+
+    return h("section", { class: `card detail ${tone(req.group)}`, id: "detail", "aria-label": cap(req.name) },
+      h("div", { class: "detail-top" },
+        h("div", null, h("h2", { tabindex: "-1" }, cap(req.name)), req.note ? h("p", null, req.note) : null,
+          h("button", { class: "mark", onclick: () => mark(req.id, true), "aria-label": `Mark ${req.name} as already done` }, "I Already Have This")),
+        h("div", { class: "big" }, h("b", null, reqHours(req)), reqHours(req) === 1 ? "Hour" : "Hours")),
+      h("div", { class: "detail-body" },
+        h("div", { class: "tools" },
+          termCodes.length > 1 ? h("label", null, "Semester", termSelect()) : h("b", null, `${ui.filter === "online" ? "Online " : ""}${termName(ui.term)} Classes`),
+          many ? h("input", { type: "search", id: "search", placeholder: "Search These Classes", "aria-label": "Search these classes", value: ui.search, oninput: (e) => { ui.search = e.target.value; render("search"); } }) : null,
+          many ? h("label", null, h("input", { type: "checkbox", id: "ready", checked: ui.readyOnly, onchange: (e) => { ui.readyOnly = e.target.checked; render("ready"); } }), "Only Ones I Can Take") : null,
+          h("label", null, h("input", { type: "checkbox", id: "seats", checked: ui.seatsOnly, onchange: (e) => { ui.seatsOnly = e.target.checked; render("seats"); } }), "Only Open Seats"),
+          ui.filter === "online" ? null : h("label", null, h("input", { type: "checkbox", id: "online", checked: ui.online, onchange: (e) => { ui.online = e.target.checked; render("online"); } }), "Only Online"),
+          many ? h("span", null, `${options.length} of ${total} shown`) : null),
+        options.length ? options.map((o) => courseRow(o, req)) : h("p", { class: "empty" }, only && !total ? `No online sections for this in ${termName(ui.term)}.` : "No classes match. Try turning off a filter.")));
+  }
+
+  // For transfer credit, test credit or anything an advisor approved that the audit doesn't show.
+  function mark(id, on) {
+    const list = marked.filter((x) => x !== id);
+    if (on) list.push(id);
+    try { localStorage.setItem(KEYS.marked, JSON.stringify(list)); } catch { say("Your browser isn't saving changes."); return; }
+    location.reload();
+  }
+
+  function termSelect() {
+    return h("select", { id: "term", "aria-label": "Semester", onchange: (e) => { ui.term = e.target.value; render("term"); } },
+      termCodes.map((t) => h("option", { value: t, selected: t === ui.term }, termName(t))));
+  }
+
+  function grouped(items, draw) {
+    const groups = [...new Set(items.map((i) => i.group))];
+    return groups.map((g) => h("div", { class: `group ${tone(g)}` }, h("h3", null, cap(g)), items.filter((i) => i.group === g).map(draw)));
+  }
+
+  function leftList() {
+    return grouped(REQ.left, (r) => {
+      const chosen = live().filter((s) => s.req === r).map((s) => state.slots[s.id]).filter((v) => v.course);
+      const line = chosen.length ? chosen.map((v) => `${v.course}, ${termName(v.term)}`).join("; ") : "Not Picked Yet";
+      return reqButton(r, line, !chosen.length);
+    });
+  }
+
+  function reqButton(r, line, todo) {
+      return h("button", { class: `req${todo ? " todo" : ""}`, "aria-current": r.id === ui.req ? "true" : null, onclick: () => {
+        ui.req = r.id; ui.search = ""; render();
+        const d = document.getElementById("detail");
+        if (matchMedia("(max-width: 900px)").matches) d.scrollIntoView({ block: "start" });
+        d.querySelector("h2").focus({ preventScroll: true });
+      } }, h("span", { class: "badge" }, h("b", null, reqHours(r)), h("small", null, reqHours(r) === 1 ? "hr" : "hrs")),
+        h("span", { class: "req-text" }, h("b", null, cap(r.name)), h("small", null, line)));
+  }
+
+  function onlineList() {
+    const rows = REQ.left.map((r) => ({ r, found: optionsFor(r, ui.term).filter(({ c }) => c && onlineWays(c).length) }));
+    const none = rows.filter((x) => !x.found.length).map((x) => cap(x.r.name));
+    return [
+      grouped(rows.filter((x) => x.found.length).map((x) => ({ ...x, group: x.r.group })), ({ r, found }) => {
+        const seats = found.filter(({ c }) => onlineOpen(c).length).length;
+        return reqButton(r, `${plural(found.length, "Online Class", "es")}, ${seats ? `${seats} With Open Seats` : "All Full"}`, !seats);
+      }),
+      none.length ? h("p", { class: "no-online" }, h("b", null, `No Online Classes in ${termName(ui.term)}: `), `${none.join(", ")}.`) : null,
+    ];
+  }
+
+  function doneList() {
+    return grouped(REQ.done, (r) => {
+      const list = r.courses;
+      const now = list.some((c) => c.status !== "done");
+      return h("div", { class: "req still" }, h("span", { class: `badge ${now ? "now" : "ok"}`, role: "img", "aria-label": now ? "Taking now" : "Done" }, now ? "…" : "✓"),
+        h("span", { class: "req-text" }, h("b", null, cap(r.name)),
+          list.map((c) => h("small", null, `${c.code}, ${hrs(c.hours)}${c.status === "done" ? "" : ", Taking Now"}`)),
+          r.marked ? h("small", null, "You Marked This Done. ", marked.includes(r.id) ? h("button", { class: "linkbtn", onclick: () => mark(r.id, false), "aria-label": `Undo ${r.name}` }, "Undo") : null) : null));
+    });
+  }
+
+  function road() {
+    const all = REQ.planTerms.map((t) => ({ t, n: live().filter((s) => state.slots[s.id].term === t.code).reduce((n, s) => n + slotHours(s), 0) }));
+    const stops = all.filter((x) => x.n);
+    // Back-to-back semesters away share one stop.
+    const path = all.filter((x) => x.n || AWAY[x.t.code]).reduce((list, x) => {
+      const last = list[list.length - 1];
+      if (!x.n && last?.away === AWAY[x.t.code]) last.to = x.t.name;
+      else list.push(x.n ? x : { ...x, away: AWAY[x.t.code], to: x.t.name });
+      return list;
+    }, []);
+    return h("div", { class: "road" }, h("ol", { class: "wrap" },
+      path.map(({ t, n, away, to }, i) => away
+        ? h("li", { class: "away" }, h("a", { href: "#plan" }, h("i", null, star()), h("b", null, away), h("small", null, to === t.name ? t.name : `${t.name} to ${to}`)))
+        : h("li", { class: i ? "" : "next" }, h("a", { href: i ? "#plan" : "#schedule" }, h("i", null, n), h("b", null, t.name), h("small", null, i ? hrs(n) : "Up Next")))),
+      h("li", { class: "grad" }, h("span", null, h("i", null, gradCap()), h("b", null, "Graduate"), h("small", null, stops.length ? `After ${stops[stops.length - 1].t.name}` : "")))));
+  }
+  function star() {
+    const el = h("span", { class: "cap", "aria-hidden": "true" });
+    el.innerHTML = '<svg viewBox="0 0 32 32"><path d="M16 2l4.1 9.6 10.4.9-7.9 6.8 2.4 10.2L16 24.1l-9 5.4 2.4-10.2-7.9-6.8 10.4-.9z"/></svg>';
+    return el;
+  }
+  function gradCap() {
+    const el = h("span", { class: "cap", "aria-hidden": "true" });
+    el.innerHTML = '<svg viewBox="0 0 32 32"><path d="M16 6L1 13l15 7 15-7z"/><path d="M7 18v6q9 6 18 0v-6l-9 4z"/><path d="M28 14v9" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+    return el;
+  }
+
+  function viewLeft() {
+    const sum = (f) => COURSES.filter(f).reduce((n, c) => n + c.hours, 0);
+    const done = sum((c) => c.status === "done");
+    const now = sum((c) => c.status !== "done");
+    const left = REQ.left.reduce((n, r) => n + reqHours(r), 0);
+    const short = REQ.degreeHours - done - now - left;
+    const tip = AUDIT.tip && !marked.length ? AUDIT.tip
+      : AUDIT.leftHours !== undefined && !marked.length && Math.abs(AUDIT.leftHours - left) > 1 ? `Your audit says ${AUDIT.leftHours} hours left, and this planner counts ${left}. Ask which electives you still need.` : "";
+    return [
+      h("section", { class: "hero tall" }, scene(), h("div", { class: "wrap" },
+        h("h2", null, `${left} Hours to Go`),
+        h("p", null, done || now ? `You've finished ${done} hours and you're taking ${now} now.` : "Here's the whole degree, from your first class to your capstone."),
+        h("div", { class: "bar", role: "img", "aria-label": `${done} hours done, ${now} in progress, ${left} left` },
+          [["done", done, "Done"], ["now", now, "Now"], ["left", left, "Left"]].filter((x) => x[1]).map(([k, n, text]) => h("i", { class: `k-${k}`, style: `flex:${n}` }, `${n} ${text}`))))),
+      road(),
+      h("div", { class: "wrap page" },
+        AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
+        tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
+        AUDIT.oldGE ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
+        short > 0 ? h("p", { class: "tip" }, h("b", null, `You'll Also Need ${hrs(short)} of Anything. `), `The degree takes ${REQ.degreeHours} hours in total.`) : null,
+        h("div", { class: "split" },
+          h("section", { class: "list", "aria-label": "Requirements" },
+            h("div", { class: "seg" },
+              [["left", "Still Need"], ["online", "Online"], ["done", "Done or Taking Now"]].map(([v, t]) =>
+                h("button", { "aria-pressed": String(ui.filter === v), onclick: () => {
+                  ui.filter = v;
+                  const offers = (r) => optionsFor(r, ui.term).some(({ c }) => c && onlineWays(c).length);
+                  if (v === "online" && REQ.left.length && !offers(REQ.left.find((r) => r.id === ui.req) ?? REQ.left[0])) ui.req = (REQ.left.find(offers) ?? REQ.left[0]).id;
+                  render();
+                } }, t))),
+            ui.filter === "left" ? leftList() : ui.filter === "online" ? onlineList() : doneList()),
+          detailPanel())),
+    ];
+  }
+
+  // ---------- Schedule ----------
+  function calendar(list, bad) {
+    const blocks = list.filter((p) => p.s).flatMap((p) => realMeetings(p.s).flatMap((m) => [...m.days].map((d) => ({ p, m, d }))));
+    const from = Math.min(9 * 60, ...blocks.map((b) => minutes(b.m.start)));
+    const to = Math.max(16 * 60, ...blocks.map((b) => minutes(b.m.end)));
+    const first = Math.floor(from / 60);
+    const last = Math.ceil(to / 60);
+    const px = 66;
+    const height = `height:${(last - first) * px}px`;
+    const tint = tints(list);
+    const clock = (x) => `${x % 12 || 12} ${x < 12 ? "AM" : "PM"}`;
+    const online = [...new Set(list.filter((p) => p.s && !realMeetings(p.s).length).map((p) => p.key))];
+    return h("div", { class: "card cal" },
+      h("div", { class: "cal-in" },
+        h("div", { class: "day" }), ["M", "T", "W", "R", "F"].map((d) => h("div", { class: "day" }, DAYS[d])),
+        h("div", { class: "hours", style: height }, Array.from({ length: last - first }, (_, i) => h("span", { style: `top:${i * px}px` }, clock(first + i)))),
+        ["M", "T", "W", "R", "F"].map((d) => h("div", { class: "col", style: height },
+          blocks.filter((b) => b.d === d).map(({ p, m }) => {
+            const top = (minutes(m.start) / 60 - first) * px;
+            const tall = ((minutes(m.end) - minutes(m.start)) / 60) * px;
+            return h("div", { class: `block ${tint[p.key]}${bad.has(p.key) ? " clash" : ""}`, style: `top:${top}px;height:${tall}px` },
+              h("b", null, p.key), tall > 40 ? h("span", null, shortTime(m)) : null, tall > 74 ? h("span", null, m.place) : null);
+          })))),
+      online.length ? h("div", { class: "online" }, h("b", null, "Online, Any Time"), online.map((k) => h("span", { class: `pill ${tint[k]}` }, k))) : null);
+  }
+  function tints(list) {
+    const keys = [...new Set(list.map((p) => p.key))];
+    return Object.fromEntries(keys.map((k, i) => [k, `fill-${i % 6}`]));
+  }
+
+  function copyNumber(id) {
+    return h("button", { class: "num", "aria-label": `Copy class number ${id}`, onclick: async (e) => {
+      const btn = e.currentTarget;
+      try { await navigator.clipboard.writeText(id); btn.lastChild.textContent = "Copied"; say(`Copied ${id}`); }
+      catch { btn.lastChild.textContent = "Select and Copy"; }
+      setTimeout(() => { btn.lastChild.textContent = "Copy"; }, 1600);
+    } }, h("b", null, id), h("small", null, "Copy"));
+  }
+
+  function viewSchedule() {
+    const list = picked(ui.term);
+    const pairs = clashes(list);
+    const bad = new Set(pairs.flat().map((p) => p.key));
+    const keys = [...new Set(list.map((p) => p.key))];
+    const tint = tints(list);
+    const hours = keys.reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0);
+    const full = list.filter((p) => p.s?.seats && !isOpen(p.s));
+    const untimed = live().map((s) => state.slots[s.id]).filter((v) => v.course && v.term === ui.term && !keys.some((k) => base(k) === base(v.course))).map((v) => v.course);
+    return [
+      hero(`${termName(ui.term)} Schedule`, `${plural(keys.length, "class", "es")}, ${plural(hours, "hour")}. Use the class numbers to enroll in BuckeyeLink.`, [
+        termCodes.length > 1 ? termSelect() : null,
+        REQ.draftPicks[ui.term]?.length ? h("button", { class: "btn", onclick: () => {
+          if (!confirm("Replace this schedule with the suggested one?")) return;
+          state.picks[ui.term] = [...REQ.draftPicks[ui.term]]; save(); render();
+        } }, "Use Suggested Schedule") : null,
+        h("button", { class: "btn", onclick: () => window.print() }, "Print")]),
+      h("div", { class: "wrap page" },
+        pairs.map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Pick a different time for one of them.`)),
+        missingParts(list).map((m) => h("p", { class: "alert" }, `${m.key} also needs a ${m.type}. Click Change Time to pick one.`)),
+        untimed.length ? h("p", { class: "tip untimed" }, h("b", null, "No Time Picked Yet: "), `${untimed.join(", ")}. Open ${untimed.length > 1 ? "them" : "it"} in What I Need to add ${untimed.length > 1 ? "times" : "a time"}.`) : null,
+        full.map((p) => h("p", { class: "alert" }, `${p.key} class ${p.s.id} is full. Pick another time, or join its waitlist.`)),
+        list.filter((p) => p.gone).map((p) => h("p", { class: "alert" }, `${p.key} class ${p.id} isn't on OSU's list anymore. Remove it and pick another time.`)),
+        calendar(list, bad),
+        h("h2", { class: "sub" }, "Your Classes"),
+        keys.length ? h("div", { class: "picks" }, keys.map((k) => {
+          const c = courseAt(k, ui.term);
+          const req = reqForCourse(k);
+          return h("article", { class: "card pick" },
+            h("div", { class: `pick-top ${tint[k]}` }, h("h3", null, k), h("span", null, c ? hoursOf(c) : "")),
+            h("div", { class: "pick-body" },
+              c ? h("h4", null, c.title) : null,
+              list.filter((p) => p.key === k).map((p) => p.s
+                ? h("div", { class: "pick-sec" },
+                    realMeetings(p.s).length ? realMeetings(p.s).map((m) => h("div", { class: "pick-time" }, dayDots(m.days), h("b", null, shortTime(m)))) : h("div", { class: "pick-time" }, h("b", null, "Online, Any Time")),
+                    h("p", null, teachers(p.s, k)),
+                    seatMeter(p.s), copyNumber(p.s.id))
+                : h("p", null, `Class ${p.id} is no longer listed.`)),
+              req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name))) : null,
+              h("div", { class: "btns" },
+                req ? h("button", { class: "btn", "aria-label": `Change time for ${k}`, onclick: () => { ui.req = req.id; ui.open.add(`${req.id}|${k}`); ui.filter = "left"; ui.online = false; ui.toDetail = true; location.hash = "left"; } }, "Change Time") : null,
+                h("button", { class: "btn", "aria-label": `Remove ${k}`, onclick: () => dropCourse(k, ui.term) }, "Remove"))));
+        })) : h("p", { class: "empty" }, "Nothing here yet. Go to What I Need, open a class, and add a time.")),
+    ];
+  }
+
+  // ---------- Semester plan ----------
+  function viewPlan() {
+    const total = live().reduce((n, s) => n + slotHours(s), 0);
+    const count = new Set(live().map((s) => state.slots[s.id].term)).size;
+    return [
+      hero("Semester Plan", `${total} hours over ${plural(count, "semester")}. Move a class and the planner checks its prereqs.`,
+        h("button", { class: "btn", onclick: () => {
+          if (!confirm("Go back to the suggested plan and schedule? Your changes will be lost.")) return;
+          state = freshState(); save(); render();
+        } }, "Start Over")),
+      h("div", { class: "wrap page" },
+        h("div", { class: "terms" }, REQ.planTerms.map((t) => {
+          const here = live().filter((s) => state.slots[s.id].term === t.code);
+          const hours = here.reduce((n, s) => n + slotHours(s), 0);
+          if (AWAY[t.code] && !here.length) {
+            return h("section", { class: "card term away" },
+              h("div", { class: "term-top" }, h("h3", null, AWAY[t.code])),
+              h("div", { class: "term-body" }, h("div", { class: "rest" }, star(), h("b", null, t.name), h("p", null, "No classes this semester."))));
+          }
+          return h("section", { class: `card term${here.length ? "" : " off"}` },
+            h("div", { class: "term-top" }, h("h3", null, t.name), h("span", null, h("b", null, hours), hours === 1 ? " Hour" : " Hours")),
+            h("div", { class: "term-body" },
+              hours > 18 ? h("p", { class: "alert" }, "That's a heavy semester. Consider moving a class.") : null,
+              here.length ? here.map((s) => slotCard(s, t.code)) : h("p", { class: "empty" }, /Summer/.test(t.name) ? "Nothing planned. Move a class here to lighten another semester." : "Nothing planned.")));
+        })),
+        h("p", { class: "fine" }, "OSU hasn't posted every future semester, so later classes may change.")),
+    ];
+  }
+
+  function slotCard(s, term) {
+    const v = state.slots[s.id];
+    const key = v.course && (courseAt(v.course, term) ? v.course : keysFor(v.course, term)[0]);
+    const info = key ? courseAt(key, term) : null;
+    const ready = v.course ? readiness(v.course, term, info) : null;
+    const missing = v.course && DATA.terms[term] && !info;
+    return h("div", { class: `slot ${tone(s.req.group)}${v.course ? "" : " todo"}` },
+      h("span", { class: "badge" }, h("b", null, slotHours(s)), h("small", null, slotHours(s) === 1 ? "hr" : "hrs")),
+      h("div", { class: "slot-text" },
+        h("b", null, v.course ?? cap(s.req.name)),
+        h("small", null, v.course ? cap(s.req.name) : "Not Picked Yet"),
+        ready && ready.state !== "ok" ? h("small", { class: "bad" }, ready.text) : null,
+        missing ? h("small", { class: "bad" }, `Not Offered in ${termName(term)}`) : null,
+        h("div", { class: "slot-act" },
+          h("select", { id: `t-${s.id}`, "aria-label": `Semester for ${v.course ?? s.req.name}`, onchange: (e) => { v.term = e.target.value; save(); render(`t-${s.id}`); } },
+            REQ.planTerms.filter((t) => !AWAY[t.code] || t.code === term).map((t) => h("option", { value: t.code, selected: t.code === term }, t.name))),
+          h("button", { class: "linkbtn", "aria-label": `${v.course ? "Change" : "Pick"} class for ${s.req.name}`, onclick: () => { ui.req = s.req.id; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, v.course ? "Change" : "Pick a Class"))));
+  }
+
+  // ---------- My classes ----------
+  let showGrades = false;
+  try { showGrades = Boolean(GRADES) && localStorage.getItem(KEYS.grades) === "yes"; } catch { /* Grades stay hidden. */ }
+
+  // ---------- GPA ----------
+  // Ohio State's scale. Transfer (K), satisfactory (S), exam (EM) and replaced (#) grades aren't on it, so they're left out.
+  const POINTS = { "A": 4, "A-": 3.7, "B+": 3.3, "B": 3, "B-": 2.7, "C+": 2.3, "C": 2, "C-": 1.7, "D+": 1.3, "D": 1, "E": 0 };
+  let gpa = { expect: {}, goal: "" };
+  gpa = { ...gpa, ...read(KEYS.gpa) };
+  const saveGpa = () => { try { localStorage.setItem(KEYS.gpa, JSON.stringify(gpa)); } catch { /* It still works until the page closes. */ } };
+  const tally = (rows) => rows.filter((r) => r.grade in POINTS).reduce((t, r) => ({ hours: t.hours + r.hours, sum: t.sum + r.hours * POINTS[r.grade] }), { hours: 0, sum: 0 });
+  // Ohio State cuts GPAs to three decimals without rounding up.
+  const showGpa = (t) => (t.hours ? (Math.floor((t.sum / t.hours) * 1000 + 1e-6) / 1000).toFixed(3) : "None");
+
+  function goalText(past, ahead) {
+    const goal = Number(gpa.goal);
+    if (!gpa.goal.trim()) return "Type a goal to see the grades you'd need.";
+    if (!(goal > 0 && goal <= 4)) return "Type a goal between 0 and 4.";
+    const open = ahead.filter((r) => !(r.grade in POINTS)).reduce((n, r) => n + r.hours, 0);
+    const known = tally([...past, ...ahead]);
+    if (!open) return Number(showGpa(known)) >= goal ? "You'd reach your goal with these grades." : "These grades don't reach your goal. Set a class to Not Sure to see what it would take.";
+    const need = (goal * (known.hours + open) - known.sum) / open;
+    if (need > 4) return `You can't reach ${goal.toFixed(2)} with only these classes. Straight A's would bring you to ${showGpa({ hours: known.hours + open, sum: known.sum + open * 4 })}.`;
+    if (need <= 0) return "You'd reach your goal no matter what you get in these classes.";
+    const letter = Object.keys(POINTS).reverse().find((g) => POINTS[g] >= need - 1e-9);
+    return `You need about a ${(Math.ceil(need * 100 - 1e-6) / 100).toFixed(2)} average in the classes marked Not Sure. All ${letter}'s would do it.`;
+  }
+
+  function calculator() {
+    if (!showGrades) {
+      return h("section", { class: "card gpa shut" }, h("div", null, h("h2", null, "GPA Calculator"), h("p", null, "It uses your grades, so show them first.")),
+        h("button", { class: "btn main", onclick: () => document.getElementById("grades").click() }, "Show Grades and Open"));
+    }
+    const past = [...COURSES.filter((c) => c.status === "done"), ...(GRADES.repeated ?? [])];
+    const groups = [
+      { name: "Taking Now", rows: COURSES.filter((c) => c.status !== "done") },
+      { name: `Planned for ${termName(ui.term)}`, rows: [...new Set(picked(ui.term).filter((p) => p.s).map((p) => p.key))].map((k) => ({ code: k, title: courseAt(k, ui.term).title, hours: courseAt(k, ui.term).max })) },
+    ].map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, grade: gpa.expect[r.code] })) }));
+    const ahead = groups.flatMap((g) => g.rows);
+    const now = tally(past);
+    const then = tally([...past, ...ahead]);
+    const result = h("p", { class: "goal-text", role: "status" }, goalText(past, ahead));
+    return h("section", { class: "card gpa" },
+      h("div", { class: "gpa-top" },
+        h("div", null, h("h2", null, "GPA Calculator"), h("p", null, "Pick the grades you expect.")),
+        h("div", { class: "big" }, h("b", null, showGpa(now)), "Now"),
+        h("div", { class: "big" }, h("b", null, showGpa(then)), "With These Grades")),
+      GRADES.cgpa && GRADES.cgpa !== showGpa(now) ? h("p", { class: "note gpa-note" }, `Your audit says ${GRADES.cgpa}. Trust that number, since some of your grades may count differently.`) : null,
+      h("div", { class: "gpa-body" },
+        groups.filter((g) => g.rows.length).map((g) => h("div", null,
+          h("h3", null, g.name),
+          g.rows.map((r) => {
+            const id = `g-${r.code.replace(/\W/g, "-")}`;
+            return h("div", { class: "gpa-row" },
+              h("label", { for: id }, h("b", null, r.code), h("small", null, `${hrs(r.hours)}, ${r.title}`)),
+              h("select", { id, onchange: (e) => { gpa.expect[r.code] = e.target.value; saveGpa(); render(id); } },
+                [["", "Not Sure"], ...Object.keys(POINTS).map((x) => [x, x])].map(([v, t]) => h("option", { value: v, selected: v === (r.grade ?? "") }, t))));
+          }),
+          tally(g.rows).hours ? h("p", { class: "gpa-sum" }, "Semester GPA ", h("b", null, showGpa(tally(g.rows)))) : null)),
+        h("div", { class: "goal" },
+          h("h3", null, "My Goal"),
+          h("label", { for: "goal" }, "Goal GPA"),
+          h("input", { id: "goal", type: "text", inputmode: "decimal", maxlength: "5", placeholder: "3.50", value: gpa.goal, oninput: (e) => { gpa.goal = e.target.value; saveGpa(); result.textContent = goalText(past, ahead); } }),
+          result,
+          Object.values(gpa.expect).some(Boolean) ? h("button", { class: "btn", onclick: () => { gpa.expect = {}; saveGpa(); render(); } }, "Clear Grades") : null)));
+  }
+
+  function viewClasses() {
+    const order = (term) => { if (!D.termCode(term)) return 0; const [season, year] = term.split(" "); return Number(year) * 10 + ["Spring", "Summer", "Autumn"].indexOf(season); };
+    const repeated = showGrades ? (GRADES.repeated ?? []).map((c) => ({ ...c, again: true })) : [];
+    const list = [...COURSES, ...repeated];
+    const terms = [...new Set(list.map((c) => c.term))].sort((a, b) => order(b) - order(a));
+    const done = COURSES.filter((c) => c.status === "done");
+    const now = COURSES.length - done.length;
+    return [
+      hero("My Classes", `${plural(done.length, "class", "es")} finished and ${now} in progress.`, [GRADES
+        ? h("button", { class: "btn", id: "grades", "aria-pressed": String(showGrades), onclick: () => {
+            showGrades = !showGrades;
+            try { localStorage.setItem(KEYS.grades, showGrades ? "yes" : "no"); } catch { /* The button still works until the page closes. */ }
+            say(showGrades ? "Grades are showing" : "Grades are hidden");
+            render("grades");
+          } }, showGrades ? "Hide Grades" : "Show Grades")
+        : null, h("a", { class: "btn", href: "#audit" }, "Update My Audit")]),
+      h("div", { class: "wrap page" },
+        list.length ? null : h("p", { class: "empty" }, "No classes yet. Add your audit once you've started."),
+        showGrades ? h("p", { class: "tip" }, "A K in front of a grade means transfer credit, S means satisfactory, and EM means credit from an exam. Those don't count in your GPA, and neither do classes marked Taken Again Later.") : null,
+        GRADES ? calculator() : null,
+        h("div", { class: "terms" }, terms.map((t) => {
+          const here = list.filter((c) => c.term === t);
+          const hours = here.filter((c) => !c.again).reduce((n, c) => n + c.hours, 0);
+          return h("section", { class: "card term" },
+            h("div", { class: "term-top" }, h("h3", null, t), h("span", null, h("b", null, hours), hours === 1 ? " Hour" : " Hours")),
+            h("div", { class: "term-body" }, here.map(pastClass),
+              showGrades && tally(here).hours ? h("p", { class: "gpa-sum" }, "Semester GPA ", h("b", null, showGpa(tally(here)))) : null));
+        }))),
+    ];
+  }
+
+  function pastClass(c) {
+    const req = REQ.done.find((r) => r.id === c.fills) ?? REQ.left.find((r) => r.id === c.fills);
+    const extra = c.again || !req || c.fills === "extra";
+    const line = c.again ? c.retaken === false ? "No Credit" : "Taken Again Later" : extra ? "Extra Hours" : `Counts for ${cap(req.name)}`;
+    return h("div", { class: `slot ${extra ? "tone-gray" : tone(req.group)}` },
+      h("span", { class: "badge" }, h("b", null, c.hours), h("small", null, c.hours === 1 ? "hr" : "hrs")),
+      h("div", { class: "slot-text" }, h("b", null, c.code), h("small", null, c.title), h("small", { class: "for" }, line)),
+      c.status === "in-progress" ? h("span", { class: "chip warn" }, "Taking Now") : showGrades ? h("span", { class: "grade", role: "img", "aria-label": `Grade ${c.grade}` }, c.grade ?? "None") : null);
+  }
+
+  // ---------- Audit upload ----------
+  let found = null;
+  let problem = "";
+  let busy = false;
+  const keepBox = { grades: true, plan: true };
+
+  async function openFile(file) {
+    if (!file || busy) return;
+    busy = true; problem = ""; found = null; render();
+    try { found = await window.AUDIT_READER.read(file); say("Your audit was read. Check it below."); }
+    catch (e) { problem = e instanceof window.AUDIT_READER.AuditError ? e.message : "That file couldn't be opened. Try another one."; }
+    busy = false;
+    render();
+    if (found) { const el = document.getElementById("found"); el?.scrollIntoView({ block: "center" }); el?.focus({ preventScroll: true }); }
+  }
+
+  const planned = () => Boolean(localStorage.getItem(KEYS.state) || marked.length) && !AUDIT.sample;
+  function store(result, keepPlan) {
+    const strip = (list) => list.map(({ grade, ...c }) => c);
+    const audit = { ...result.audit };
+    if (!result.backup && !NEW && !audit.sample && !AUDIT.sample && AUDIT.away) audit.away = AUDIT.away;
+    if (!keepBox.grades && !audit.sample) audit.courses = strip(audit.courses);
+    try {
+      if (!keepPlan) for (const k of [KEYS.state, KEYS.marked, KEYS.gpa]) localStorage.removeItem(k);
+      localStorage.setItem(KEYS.audit, JSON.stringify({ audit, grades: keepBox.grades ? result.grades ?? { repeated: [] } : null }));
+      for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
+    } catch { problem = "Your browser won't let this page save. Check that you aren't in a private window."; found = null; render(); return; }
+    history.replaceState(null, "", "#left");
+    location.reload();
+  }
+
+  function saveBackup() {
+    const { suggested, tip, ...audit } = AUDIT;
+    const copy = { kind: "degree-planner-backup", saved: new Date().toISOString(), audit: { ...audit, courses: COURSES.map(({ hint, ...c }) => ({ ...c, fills: hint })) }, grades: GRADES ? { repeated: GRADES.repeated ?? [], cgpa: GRADES.cgpa } : null, state, marked, gpa };
+    const link = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(copy)], { type: "application/json" })), download: "my-degree-plan.json" });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    say("Backup saved");
+  }
+
+  function picker() {
+    return h("div", null,
+      h("label", { class: `drop${busy ? " busy" : ""}`,
+        ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("over"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("over"),
+        ondrop: (e) => { e.preventDefault(); openFile(e.dataTransfer.files[0]); } },
+        h("input", { type: "file", id: "file", class: "sr", accept: ".pdf,.json,application/pdf,application/json", onchange: (e) => openFile(e.target.files[0]) }),
+        h("b", null, busy ? "Reading Your Audit…" : "Drop Your Audit PDF Here"),
+        h("span", { class: "btn main" }, "Choose a File"),
+        h("small", null, "A backup file from this planner works too.")),
+      problem ? h("p", { class: "alert", role: "alert" }, problem) : null);
+  }
+
+  function review() {
+    const { audit, facts, backup } = found;
+    const plan = D.build(window.REQUIREMENTS, DATA, audit, backup?.marked ?? []);
+    const part = (status) => { const list = audit.courses.filter((c) => (c.status === "done") === (status === "done")); return { courses: list.length, hours: list.reduce((n, c) => n + c.hours, 0) }; };
+    const done = part("done");
+    const now = part("now");
+    const left = plan.left.reduce((n, r) => n + r.hours, 0);
+    const off = facts ? [["finished", done, facts.taken], ["in-progress", now, facts.now]].filter(([, mine, theirs]) => theirs && (mine.courses !== theirs.courses || Math.abs(mine.hours - theirs.hours) > 0.5)) : [];
+    const box = (id, text) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: keepBox[id], onchange: (e) => { keepBox[id] = e.target.checked; } }), text);
+    return h("section", { class: "card found", id: "found", tabindex: "-1", "aria-label": "What was found" },
+      h("h2", null, backup ? "Open This Backup?" : "Does This Look Right?"),
+      h("div", { class: "facts" },
+        h("div", null, h("b", null, done.courses), h("span", null, "Classes Finished"), h("small", null, hrs(done.hours))),
+        h("div", null, h("b", null, now.courses), h("span", null, "In Progress"), h("small", null, hrs(now.hours))),
+        h("div", null, h("b", null, left), h("span", null, "Hours Left"), h("small", null, "By This Planner's Count"))),
+      off.map(([name, mine, theirs]) => h("p", { class: "alert" }, `Your audit lists ${theirs.courses} ${name} classes (${hrs(theirs.hours)}), but this found ${mine.courses} (${hrs(mine.hours)}). You can still use it, but check My Classes afterward.`)),
+      facts?.taken && !off.length ? h("p", { class: "good-note" }, "These class counts match your audit.") : null,
+      backup ? h("p", null, "This replaces the plan saved in this browser.") : [
+        box("grades", "Keep my grades for the GPA calculator"),
+        planned() ? box("plan", "Keep the plan I already made") : null],
+      h("div", { class: "btns" },
+        h("button", { class: "btn main", onclick: () => store(found, !backup && planned() && keepBox.plan) }, backup ? "Open Backup" : "Use This Audit"),
+        h("button", { class: "btn", onclick: () => { found = null; render(); } }, "Pick Another File")));
+  }
+
+  function viewAudit() {
+    const step = (n, title, text) => h("li", null, h("i", null, n), h("div", null, h("b", null, title), h("p", null, text)));
+    return [
+      hero(NEW ? "Plan Your CSE Degree" : "Your Audit", NEW ? "See what you still need, which classes have seats, and when you could graduate." : "Add a new audit when your classes change, or save a copy of your plan."),
+      h("div", { class: "wrap page audit" },
+        h("div", null, found ? review() : picker(),
+          h("p", { class: "private" }, h("b", null, "Your Audit Stays With You. "), "It's read inside this browser and never uploaded. Your name and student ID aren't saved."),
+          NEW ? h("div", { class: "btns" },
+            h("button", { class: "btn", onclick: () => store({ audit: D.SAMPLE, grades: { repeated: [] } }, false) }, "Try a Made-Up Student"),
+            h("button", { class: "btn", onclick: () => store({ audit: { program: D.SAMPLE.program, courses: [] }, grades: { repeated: [] } }, false) }, "Start Without an Audit")) : null),
+        h("div", { class: "side" },
+          h("h2", null, "How It Works"),
+          h("ol", { class: "steps" },
+            step(1, "Save Your Audit", "Open your degree audit on OSU's website and save the report as a PDF."),
+            step(2, "Add It Here", "The planner reads your classes and works out what's left."),
+            step(3, "Come Back Anytime", "Your plan is saved in this browser, so you won't need the PDF again until your classes change.")),
+          h("p", { class: "soft" }, "Made for the BS in Computer Science and Engineering at the Columbus campus."),
+          NEW ? null : h("section", { class: "card keep" },
+            h("h2", null, "Your Saved Plan"),
+            h("p", null, SAVED ? "It's saved in this browser only. To use it on another device, save a backup and open it there." : "This copy uses the audit in your planner folder. Adding a new one here takes its place."),
+            h("div", { class: "btns" },
+              h("button", { class: "btn", onclick: saveBackup }, "Save a Backup"),
+              SAVED ? h("button", { class: "btn", onclick: () => {
+                if (!confirm("Remove the audit and plan saved in this browser? This can't be undone.")) return;
+                Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
+                history.replaceState(null, "", "#left");
+                location.reload();
+              } }, "Remove My Data") : null),
+            OWN ? h("p", null, h("a", { href: "?visitor", target: "_blank", rel: "noopener" }, "See What a New Visitor Sees ↗")) : null,
+            VISITOR ? h("p", null, h("a", { href: location.pathname }, "Leave Visitor Mode")) : null))),
+    ];
+  }
+
+  // ---------- Page ----------
+  function footer() {
+    const age = Math.floor((Date.now() - new Date(DATA.fetched)) / 86400000);
+    const when = new Date(DATA.fetched).toLocaleString([], { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+    document.getElementById("foot").replaceChildren(h("div", { class: "wrap" },
+      h("div", null, h("h2", null, "Keep It Fresh"),
+        h("p", null, `Classes and seats were saved ${when}. `, age >= 2 ? h("strong", null, `That's ${age} days old. `) : "", /^(localhost|127\.0\.0\.1|)$/.test(location.hostname) ? "To refresh, double-click “Update classes” in the planner folder, then reload this page." : "Check OSU for the latest seats."),
+        h("p", null, "This isn't an official audit. Check with your advisor before you enroll."),
+        NEW ? null : h("p", null, h("a", { href: "#audit" }, "Update or Remove Your Audit"))),
+      h("nav", { "aria-label": "Sources" }, h("h2", null, "OSU Sources"), REQ.sources.map((s) => h("a", { href: s.url, target: "_blank", rel: "noopener" }, cap(s.label))))));
+  }
+
+  const VIEWS = { left: viewLeft, schedule: viewSchedule, plan: viewPlan, classes: viewClasses, audit: viewAudit };
+  const tab = () => (NEW ? "audit" : VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "left");
+  function render(focusId) {
+    const t = tab();
+    const keep = focusId ? document.getElementById(focusId) : null;
+    const caret = keep?.type === "search" ? keep.selectionStart : null;
+    document.querySelectorAll("[data-tab]").forEach((a) => (a.dataset.tab === t ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    app.replaceChildren(...VIEWS[t]().flat(3).filter(Boolean));
+    if (focusId) {
+      const el = document.getElementById(focusId);
+      el?.focus({ preventScroll: true });
+      if (caret !== null) el?.setSelectionRange(caret, caret);
+    }
+  }
+  addEventListener("hashchange", () => {
+    render();
+    if (ui.toDetail && tab() === "left") document.getElementById("detail").scrollIntoView({ block: "start" });
+    else scrollTo(0, 0);
+    ui.toDetail = false;
+  });
+  document.body.classList.toggle("fresh", NEW);
+  render();
+  footer();
+})();
