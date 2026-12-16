@@ -133,7 +133,10 @@ h1 svg { width: 34px; height: 34px; }
 .seg button { font-size: 14.5px; padding: 4px 2px; }
 .no-online { font-size: 14.5px; color: var(--soft); margin-top: 22px; padding: 12px 14px; background: var(--sunk); border-radius: 10px; }
 .chip.web { background: var(--t-blue); }
-.prof { display: block; } .prof a, .pick .prof a { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.past { margin-top: 0; } .past summary { font-weight: 600; font-size: 14.5px; padding: 4px 0; } .past summary b { font-weight: 800; }
+.past small { display: block; color: var(--soft); font-size: 14px; line-height: 1.45; } .past a { display: inline-block; font-size: 14px; font-weight: 700; padding: 6px 0; }
+.spread { display: grid; gap: 5px; margin: 6px 0 8px; max-width: 360px; } .spread > div { display: grid; grid-template-columns: 16px minmax(0, 1fr) 42px; gap: 10px; align-items: center; font-size: 14.5px; } .spread .meter { margin: 0; } .spread .meter i { background: var(--red-ink); } .spread span { text-align: right; font-weight: 700; }
+.prof { display: block; } .prof a + a { margin-left: 6px; } .prof a, .pick .prof a { font-size: 14px; font-weight: 700; white-space: nowrap; }
 .time .where { display: block; font-weight: 700; color: var(--soft); }
 .group h3 { font: 700 20px/1.2 var(--slab); margin: 22px 0 8px; }
 .req { display: flex; gap: 13px; align-items: center; width: 100%; text-align: left; border: 0; background: none; padding: 8px; border-radius: 14px; }
@@ -241,6 +244,7 @@ option { background: var(--card); color: var(--ink); }
 .foot p + p { margin-top: 10px; }
 .foot nav { display: grid; align-content: start; justify-items: start; }
 .foot a { color: var(--k-pale); padding: 4px 0; font-weight: 600; } .foot a:hover { color: #fff; }
+.foot h3 { font-size: 15px; font-weight: 800; margin: 12px 0 2px; } .foot nav a { display: inline-block; } .foot nav small { display: block; font-size: 14px; } .foot nav p { margin-top: 14px; }
 
 @media (max-width: 1080px) {
   .tabs { gap: 2px; } .tabs a { padding: 10px 13px; }

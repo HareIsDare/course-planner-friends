@@ -15,7 +15,7 @@ The PDF is read inside your browser and never uploaded. Your name and student ID
 
 ## Update the classes and seats
 
-On Windows, double-click `Update classes.cmd`. It gets the latest classes from Ohio State's public pages.
+On Windows, double-click `Update classes.cmd`. It gets the latest classes from Ohio State's public pages and past grades and teacher matches from Finder.
 
 ## Report a problem
 
@@ -25,4 +25,8 @@ Open an issue and say what you expected and what you saw. **Don't post your audi
 
 - Classes, times and teachers: Ohio State's public class search
 - Seats: the College of Arts and Sciences' public daily schedule
-- Teacher ratings: links to Rate My Professors only, with no scores copied
+- Past grades: [Finder](https://github.com/EnesYilmazcode/Finder) by Enes Yilmaz, made from Ohio State public records and used with permission under its MIT license ([copy](LICENSE-Finder.txt))
+- Teacher ratings: links to Rate My Professors only, with no scores copied. Finder's teacher list helped match each page.
+- Fonts: Nunito Sans and Zilla Slab from Google Fonts
+
+This project isn't run or approved by any of these sites.

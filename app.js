@@ -298,15 +298,48 @@
     if (!s.teachers.length) return "Instructor Not Listed";
     return s.teachers.map((name) => {
       const page = window.RATINGS?.[name];
-      const known = page && key.startsWith(`${page.subject} `) ? page : null;
+      const sure = page?.sure.includes(key);
+      const known = sure || page?.likely.includes(key.split(" ")[0]);
       const words = name.split(" ").filter((w) => !/^(Jr|Sr|II|III|IV)\.?$/i.test(w));
       const find = encodeURIComponent([...new Set([words[0], words[words.length - 1]])].join(" "));
-      const href = `https://www.ratemyprofessors.com/${known ? `professor/${known.id}` : `search/professors/724?q=${find}`}`;
+      const href = `https://www.ratemyprofessors.com/${known ? `professor/${page.id}` : `search/professors/724?q=${find}`}`;
       const [text, tip] = !known ? ["Search Ratings", `No page was found for ${name}, so this searches Ohio State by name`]
-        : known.sure ? ["Ratings", `${name}'s page, matched by name and course`]
+        : sure ? ["Ratings", `${name}'s page, matched by name and course`]
         : ["Likely Match", `Same name and department as ${name}, but no reviews for this course were found`];
+      const finder = new URL("https://enesyilmazcode.github.io/Finder/");
+      for (const [k, v] of Object.entries({ q: name, person: name, term: ui.term })) finder.searchParams.set(k, v);
       return h("span", { class: "prof" }, h("b", null, name), " ",
-        h("a", { href, target: "_blank", rel: "noopener noreferrer", title: tip, "aria-label": `${text}: ${tip}. Opens Rate My Professors in a new tab` }, `${text}\u00a0↗`));
+        h("a", { href, target: "_blank", rel: "noopener noreferrer", title: tip, "aria-label": `${text}: ${tip}. Opens Rate My Professors in a new tab` }, `${text}\u00a0↗`), " ",
+        h("a", { href: finder.href, target: "_blank", rel: "noopener noreferrer", title: `Grades, ratings and classes for ${name} in Finder`, "aria-label": `${name} in Finder, opens a new tab` }, "Finder\u00a0↗"));
+    });
+  }
+
+  // Past grades are OSU public records, prepared by Finder. They're whole-class totals from earlier semesters.
+  const MARKS = [4, 3.7, 3.3, 3, 2.7, 2.3, 2, 1.7, 1.3, 1, 0];
+  const LETTERS = [["A", 0, 2], ["B", 2, 5], ["C", 5, 8], ["D", 8, 10], ["E", 10, 11]];
+  function pastGrades(key, s, teacherOnly) {
+    const past = window.PAST_GRADES?.courses[key];
+    if (!past) return null;
+    const rows = (s?.teachers ?? []).filter((n) => past.who[n]).map((n) => ({ name: n, ...past.who[n] }));
+    if (!rows.length && teacherOnly) return null;
+    const missing = s?.teachers.length ? `There are no past grades for ${s.teachers.join(" or ")} in this class, so this is everyone who taught it. ` : "";
+    return (rows.length ? rows : [{ counts: past.all }]).map((r) => {
+      const total = r.counts.reduce((a, b) => a + b, 0);
+      const average = (r.counts.reduce((sum, n, i) => sum + n * MARKS[i], 0) / total).toFixed(2);
+      const from = r.name ? `${total.toLocaleString()} grades from ${plural(r.classes, "class", "es")}` : `About ${total.toLocaleString()} grades`;
+      const link = new URL("https://enesyilmazcode.github.io/Finder/");
+      link.searchParams.set("q", key);
+      link.searchParams.set("term", ui.term);
+      if (s) link.searchParams.set("class", s.id);
+      return h("details", { class: "past" },
+        h("summary", null, !r.name ? "Past Grades, All Teachers: " : rows.length > 1 ? `Past Grades, ${r.name}: ` : "Past Grades: ", h("b", null, `${average} Average`)),
+        h("div", { class: "spread" }, LETTERS.map(([letter, a, b]) => {
+          const pct = (r.counts.slice(a, b).reduce((x, y) => x + y, 0) / total) * 100;
+          return h("div", null, h("b", null, letter), h("div", { class: "meter", "aria-hidden": "true" }, h("i", { style: `width:${pct}%` })), h("span", null, pct > 0 && pct < 1 ? "<1%" : `${Math.round(pct)}%`));
+        })),
+        h("small", null, r.name ? "" : missing, `${from}, ${PAST_GRADES.from} to ${PAST_GRADES.to}. Plus and minus grades are grouped together. `,
+          r.shared ? `${r.shared} of the classes had more than one teacher. ` : "", "These are past students, so your grade can be different."),
+        h("a", { href: link.href, target: "_blank", rel: "noopener noreferrer", "aria-label": `See more about ${key} in Finder, opens a new tab` }, "See More in Finder\u00a0↗"));
     });
   }
 
@@ -358,7 +391,7 @@
         : h("b", null, isOnline(s) ? "Online, Any Time" : "Time Not Set"),
         times.length && isOnline(s) ? h("small", { class: "where" }, "Online") : null,
         /Hybrid|Enhanced/.test(s.mode) ? h("small", { class: "where" }, "Partly Online") : null),
-      h("div", { class: "who" }, teachers(s, key),
+      h("div", { class: "who" }, teachers(s, key), child ? null : pastGrades(key, s, true),
         h("small", null, `${s.type}${session}, Class ${s.id}`, s.meetings[0]?.place && times.length ? `, ${s.meetings[0].place}` : ""),
         clash ? h("small", { class: "bad" }, `Overlaps ${clash.key} in your schedule`) : null),
       seatMeter(s),
@@ -412,7 +445,7 @@
           } }, "Put in Plan") : null,
           c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
       note ? h("p", { class: "note" }, note) : null,
-      open && c ? [sectionList(key, c, req.id), h("details", null, h("summary", null, "About This Class"), h("p", null, c.about, c.prereq ? ` ${c.prereq}` : ""))] : null);
+      open && c ? [pastGrades(key), sectionList(key, c, req.id), h("details", null, h("summary", null, "About This Class"), h("p", null, c.about, c.prereq ? ` ${c.prereq}` : ""))] : null);
   }
 
   function detailPanel() {
@@ -645,6 +678,7 @@
                 ? h("div", { class: "pick-sec" },
                     realMeetings(p.s).length ? realMeetings(p.s).map((m) => h("div", { class: "pick-time" }, dayDots(m.days), h("b", null, shortTime(m)))) : h("div", { class: "pick-time" }, h("b", null, "Online, Any Time")),
                     h("p", null, teachers(p.s, k)),
+                    /Lab|Recit/.test(p.s.type) ? null : pastGrades(k, p.s),
                     seatMeter(p.s), copyNumber(p.s.id))
                 : h("p", null, `Class ${p.id} is no longer listed.`)),
               req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name))) : null,
@@ -923,6 +957,7 @@
   }
 
   // ---------- Page ----------
+  const credit = (url, name, note) => h("div", null, h("a", { href: url, target: "_blank", rel: "noopener" }, name), note ? h("small", null, note) : null);
   function footer() {
     const age = Math.floor((Date.now() - new Date(DATA.fetched)) / 86400000);
     const when = new Date(DATA.fetched).toLocaleString([], { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -931,7 +966,13 @@
         h("p", null, `Classes and seats were saved ${when}. `, age >= 2 ? h("strong", null, `That's ${age} days old. `) : "", /^(localhost|127\.0\.0\.1|)$/.test(location.hostname) ? "To refresh, double-click “Update classes” in the planner folder, then reload this page." : "Check OSU for the latest seats."),
         h("p", null, "This isn't an official audit. Check with your advisor before you enroll."),
         NEW ? null : h("p", null, h("a", { href: "#audit" }, "Update or Remove Your Audit"))),
-      h("nav", { "aria-label": "Sources" }, h("h2", null, "OSU Sources"), REQ.sources.map((s) => h("a", { href: s.url, target: "_blank", rel: "noopener" }, cap(s.label))))));
+      h("nav", { "aria-label": "Sources and credits" }, h("h2", null, "Sources and Credits"),
+        h("h3", null, "Ohio State"), REQ.sources.map((s) => credit(s.url, cap(s.label))),
+        h("h3", null, "Past Grades"), credit("https://enesyilmazcode.github.io/Finder/", "Finder by Enes Yilmaz", "OSU public records, used with permission"),
+        credit("https://github.com/EnesYilmazcode/Finder/blob/main/LICENSE", "Finder's License"),
+        h("h3", null, "Teacher Ratings"), credit("https://www.ratemyprofessors.com/school/724", "Rate My Professors", "Links only, no ratings are copied. Finder helped match the pages."),
+        h("h3", null, "Fonts"), credit("https://fonts.google.com/", "Google Fonts", "Nunito Sans and Zilla Slab"),
+        h("p", null, h("small", null, "This planner isn't run or approved by any of these sites.")))));
   }
 
   const VIEWS = { left: viewLeft, schedule: viewSchedule, plan: viewPlan, classes: viewClasses, audit: viewAudit };
