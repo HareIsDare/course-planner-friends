@@ -10,6 +10,8 @@ This is a student project. It isn't run or approved by Ohio State. Check your pl
 
 The PDF is read inside your browser and never uploaded. Your name and student ID aren't saved, and grades are kept only if you choose. Your plan is kept in that browser only, and you can remove it from the Your Audit page.
 
+You can also add a screenshot of your weekly schedule from BuckeyeLink. It's read the same way, matched to real sections, and never uploaded or saved. Nothing changes until you confirm it.
+
 The site uses no cookies, ads, trackers or analytics, and it loads nothing from other sites. The Privacy and Storage page, linked at the bottom of every page, lists everything it saves.
 
 ## Open it

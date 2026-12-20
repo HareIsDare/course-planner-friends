@@ -4,7 +4,7 @@
   const D = window.DEGREE;
   const app = document.getElementById("app");
 
-  if (!window.REQUIREMENTS || !DATA || !D || !window.AUDIT_READER) {
+  if (!window.REQUIREMENTS || !DATA || !D || !window.AUDIT_READER || !window.SCHEDULE_READER) {
     app.textContent = "Some files are missing. Check the data folder, then double-click “Update classes” and reload this page.";
     return;
   }
@@ -22,7 +22,9 @@
   const OWN = !VISITOR && Boolean(window.MY_AUDIT);
   const AUDIT = SAVED?.audit ?? (OWN ? window.MY_AUDIT : { courses: [] });
   // Other majors use extra class lists, which load before anything is worked out.
-  if (AUDIT.needs && !D.hasSubjects()) { D.loadSubjects().then(start); return; }
+  // So do schedules with a class from one of those lists.
+  const ELSEWHERE = Object.entries(read(KEYS.state)?.picks ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]));
+  if ((AUDIT.needs || ELSEWHERE) && !D.hasSubjects()) { D.loadSubjects().then(start); return; }
   const NEW = !SAVED && !OWN;
   const GRADES = SAVED ? SAVED.grades ?? null : OWN ? window.MY_GRADES ?? null : null;
   const marked = read(KEYS.marked) ?? [];
@@ -834,6 +836,160 @@
     } }, h("b", null, id), h("small", null, "Copy"));
   }
 
+  // ---------- Schedule upload ----------
+  // A picture or class numbers are matched to real sections, and nothing changes until the student says it's right.
+  const up = { open: false, busy: false, problem: "", text: "", read: null, undo: null };
+  const timed = (s) => realMeetings(s).length > 0;
+  async function readSchedule(get) {
+    if (up.busy) return;
+    up.open = true; up.busy = true; up.problem = ""; up.undo = null;
+    render();
+    try {
+      await D.loadSubjects();
+      const got = await get(DATA.terms[ui.term].courses);
+      const old = up.read?.term === ui.term && got.add ? up.read : null;
+      const fresh = got.found.filter((f) => !old?.found.some((x) => x.key === f.key && x.options.some((o) => f.options.includes(o))));
+      up.read = { term: ui.term, found: [...(old?.found ?? []), ...fresh.map((f) => ({ ...f, id: null }))], unread: old?.unread ?? got.unread, missed: got.missed ?? [], keep: old?.keep ?? {} };
+      up.text = "";
+      say("Your schedule was read. Check it below.");
+    } catch (e) { up.problem = e instanceof window.SCHEDULE_READER.ScheduleError ? e.message : "That couldn't be read. Try another picture."; }
+    up.busy = false;
+    render();
+    const el = document.getElementById(up.read && !up.problem ? "schedule-review" : "upload");
+    el?.scrollIntoView({ block: "start" });
+    el?.focus({ preventScroll: true });
+  }
+  const readPicture = (file) => file && readSchedule((courses) => window.SCHEDULE_READER.readPicture(file, courses));
+  const readNumbers = (add) => readSchedule((courses) => ({ ...window.SCHEDULE_READER.readText(up.text, courses), add }));
+  addEventListener("paste", (e) => {
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+    if (tab() === "schedule" && file) { e.preventDefault(); readPicture(file); }
+  });
+
+  // Works out the new schedule from what was read, next to the one that's there now.
+  function newSchedule() {
+    const now = picked(ui.term);
+    const rows = [];
+    for (const key of new Set(up.read.found.map((f) => f.key))) {
+      const c = courseAt(key, ui.term);
+      const before = now.filter((p) => p.key === key).map((p) => p.s?.id ?? p.id);
+      const mine = up.read.found.filter((f) => f.key === key);
+      const all = new Set(mine.flatMap((f) => f.options));
+      const parts = mine.map((f) => {
+        const ways = f.options.map((id) => c.sections.find((s) => s.id === id));
+        const linked = (s) => s.auto.some((a) => all.has(a)) || kidsOf(c, s).some((k) => all.has(k.id));
+        return { f, ways, s: ways.find((s) => s.id === f.id) ?? ways.find((s) => before.includes(s.id)) ?? ways.find(linked) ?? ways[0] };
+      });
+      const ids = new Set(parts.map((p) => p.s.id));
+      // An online lecture or lab isn't in the picture, so it's added from the part that is, if there's only one it could be.
+      const extra = [];
+      let lost = "";
+      for (const { s } of parts) {
+        const tops = s.auto.map((a) => c.sections.find((x) => x.id === a)).filter(Boolean);
+        if (tops.length && !tops.some((t) => ids.has(t.id))) {
+          const t = tops.find((x) => before.includes(x.id)) ?? (tops.length === 1 ? tops[0] : null);
+          if (t) { ids.add(t.id); extra.push(t); } else lost = tops[0].type.toLowerCase();
+        }
+        for (const k of kidsOf(c, s)) if (before.includes(k.id) && !ids.has(k.id) && !timed(k)) { ids.add(k.id); extra.push(k); }
+      }
+      const same = before.length === ids.size && before.every((id) => ids.has(id));
+      parts.sort((a, b) => a.s.type.localeCompare(b.s.type));
+      rows.push({ key, c, parts, extra, lost, ids: [...ids], status: same ? "same" : before.length ? "moved" : "new", was: now.filter((p) => p.key === key && p.s && !ids.has(p.s.id)).map((p) => p.s) });
+    }
+    rows.sort((a, b) => (a.status === "same") - (b.status === "same") || a.key.localeCompare(b.key));
+    const others = [...new Set(now.map((p) => p.key))].filter((k) => !rows.some((r) => r.key === k)).map((key) => {
+      const parts = now.filter((p) => p.key === key);
+      const online = parts.every((p) => p.s && !timed(p.s));
+      return { key, parts, online, keep: up.read.keep[key] ?? (online || up.read.unread.length > 0 || up.read.missed.length > 0) };
+    });
+    const picks = [...rows.flatMap((r) => r.ids.map((id) => `${r.key}|${id}`)), ...others.filter((o) => o.keep).flatMap((o) => o.parts.map((p) => `${p.key}|${p.s?.id ?? p.id}`))];
+    const keys = [...new Set(picks.map((p) => p.split("|")[0]))];
+    return { rows, others, picks, keys, hours: keys.reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0) };
+  }
+  function applySchedule() {
+    const next = newSchedule();
+    const before = JSON.stringify(state);
+    state.picks[ui.term] = next.picks;
+    // A class that's leaving this semester gives up its spot only if a new one needs it.
+    const gone = next.others.filter((o) => !o.keep).flatMap((o) => SLOTS.filter((s) => state.slots[s.id].term === ui.term && state.slots[s.id].course && base(state.slots[s.id].course) === base(o.key)));
+    const held = gone.map((s) => [s, { ...state.slots[s.id] }]);
+    for (const s of gone) state.slots[s.id].course = null;
+    for (const { key } of next.rows) {
+      const req = reqForCourse(key) ?? (() => { const a = needFor(key); return a.ok ? a.req : null; })();
+      if (req) assign(key, req.id, ui.term);
+    }
+    for (const [s, v] of held) if (!state.slots[s.id].course && !SLOTS.some((o) => state.slots[o.id].course && base(state.slots[o.id].course) === base(v.course))) state.slots[s.id] = v;
+    save();
+    Object.assign(up, { open: false, read: null, problem: "", text: "", undo: before });
+    say("Your schedule is updated");
+    render();
+    document.getElementById("schedule-done")?.focus({ preventScroll: true });
+    scrollTo(0, 0);
+  }
+
+  function numbersForm(add) {
+    return h("form", { class: "numbers", onsubmit: (e) => { e.preventDefault(); if (up.text.trim()) readNumbers(add); } },
+      h("label", { for: "numbers" }, add ? "Something Missing? Add Its Class Number" : "Or Type Your Class Numbers"),
+      h("div", { class: "need-row" },
+        h("input", { type: "text", id: "numbers", autocomplete: "off", "aria-describedby": "numbers-note", placeholder: "Try 10468", value: up.text, oninput: (e) => { up.text = e.target.value; } }),
+        h("button", { class: "btn main" }, add ? "Add" : "Find")),
+      h("small", { class: "soft", id: "numbers-note" }, "They're the 4 or 5 digit numbers next to each class in BuckeyeLink. Put a space between them."));
+  }
+  function uploadCard() {
+    return h("section", { class: "card upload", id: "upload", tabindex: "-1", "aria-label": "Upload My Schedule" },
+      h("h2", null, "Upload My Schedule"),
+      h("p", null, `Open your ${termName(ui.term)} weekly schedule in BuckeyeLink and take a screenshot with the class boxes showing. You'll see what changes before anything is saved.`),
+      h("label", { class: `drop short${up.busy ? " busy" : ""}`,
+        ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("over"); },
+        ondragleave: (e) => e.currentTarget.classList.remove("over"),
+        ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); readPicture(e.dataTransfer.files[0]); } },
+        h("input", { type: "file", id: "picture", class: "sr", accept: "image/*", "aria-describedby": "picture-note", onchange: (e) => readPicture(e.target.files[0]) }),
+        h("b", null, up.busy ? "Reading Your Schedule…" : "Drop or Paste Your Screenshot"),
+        h("span", { class: "btn main" }, "Choose a Picture"),
+        h("small", { id: "picture-note" }, "It's read inside this browser. The picture is never uploaded or saved.")),
+      up.problem ? h("p", { class: "alert", role: "alert" }, up.problem) : null,
+      numbersForm(false));
+  }
+  const sectionLine = (s) => h("div", { class: "pick-time" }, timed(s) ? realMeetings(s).map((m) => [dayDots(m.days), h("b", null, shortTime(m)), h("span", null, m.place)]) : h("b", null, "Online, Any Time"), h("span", { class: "soft" }, `${s.type}, Class ${s.id}`));
+  function scheduleReview() {
+    const next = newSchedule();
+    const { unread, missed } = up.read;
+    const list = next.picks.map((p) => { const [key, id] = p.split("|"); return { key, s: courseAt(key, ui.term)?.sections.find((x) => x.id === id) }; });
+    const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term).reduce((n, c) => n + c.hours, 0);
+    const load = next.hours + taking;
+    const label = { same: ["No Change", ""], moved: ["Changed", "warn"], new: ["New Class", "good"] };
+    // Online classes the picture can't confirm, and what the total would be without them.
+    const maybe = next.others.filter((o) => o.keep);
+    const sure = load - maybe.reduce((n, o) => n + (courseAt(o.key, ui.term)?.max ?? 0), 0);
+    return h("section", { class: "card upload", id: "schedule-review", tabindex: "-1", "aria-label": "Check your schedule" },
+      h("h2", null, "Does This Look Right?"),
+      h("p", null, `${plural(next.rows.length, "class", "es")} matched Ohio State's ${termName(ui.term)} list. Check that they're all here. Nothing changes until you press Update My Schedule.`),
+      unread.length ? h("div", { class: "alert" }, h("p", null, `${unread.length > 1 ? `These ${unread.length} boxes` : "This box"} couldn't be matched for sure, so ${unread.length > 1 ? "they aren't" : "it isn't"} included. This planner doesn't list every class. If you know the class number, add it below.`),
+        h("div", { class: "unread" }, unread.map((src, i) => h("img", { src, alt: `Class box ${i + 1} from your picture that couldn't be matched` })))) : null,
+      missed.length ? h("p", { class: "alert" }, `No section was found for ${listText(missed)}. Check the number, or add it from What I Need.`) : null,
+      h("ul", { class: "read" }, next.rows.map((r) => h("li", null,
+        h("div", { class: "read-top" }, h("h3", null, r.key), chip(...label[r.status]), h("span", null, r.c.title)),
+        r.parts.map((p, i) => [sectionLine(p.s),
+          p.ways.length > 1 ? h("label", { class: "which" }, "More than one section could be yours. Pick the right one:",
+            h("select", { id: `which-${r.key}-${i}`, onchange: (e) => { p.f.id = e.target.value; render(e.target.id); } },
+              p.ways.map((s) => h("option", { value: s.id, selected: s === p.s }, [`Class ${s.id}`, ...realMeetings(s).slice(0, 1).map((m) => `${dayText(m.days)}, ${m.place}`), s.teachers.join(" and ")].filter(Boolean).join(", "))))) : null]),
+        r.extra.map((s) => [sectionLine(s), h("small", { class: "soft" }, timed(s) ? `Ohio State pairs this ${s.type.toLowerCase()} with it, but it wasn't in what you added. Check that it's yours.` : "This online part goes with it.")]),
+        r.lost ? h("small", { class: "bad" }, `This also needs a ${r.lost}. Add its class number below.`) : null,
+        r.was.length ? h("small", { class: "soft" }, `Was ${r.was.map((s) => (timed(s) ? realMeetings(s).map((m) => `${dayText(m.days)} ${shortTime(m)}`).join(" and ") : "online")).join("; ")}.`) : null))),
+      next.others.length ? h("fieldset", { class: "changes" }, h("legend", null, "In Your Planner but Not in What You Added"),
+        next.others.map((o) => h("label", { class: "check" },
+          h("input", { type: "checkbox", id: `keep-${o.key}`, checked: o.keep, onchange: (e) => { up.read.keep[o.key] = e.target.checked; render(e.target.id); } }),
+          h("span", null, h("b", null, `Keep ${o.key}`), o.online ? ". It's online with no set time, so it wouldn't show in a picture. Uncheck it if you aren't enrolled." : ". Uncheck it if you dropped it.")))) : null,
+      clashes(list).map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Check that both are right.`)),
+      h("p", { class: load < 12 || load > 18 ? "alert" : "soft" }, h("b", null, `New Total: ${hrs(load)}. `), load < 12 ? "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing." : load > 18 ? "That's over the usual 18, so check with your advisor." : sure < 12 && maybe.length ? `That's full time, but it's only ${hrs(sure)} without ${listText(maybe.map((o) => o.key))}. Make sure you're enrolled in ${maybe.length > 1 ? "them" : "it"}.` : "That's full time."),
+      up.problem ? h("p", { class: "alert", role: "alert" }, up.problem) : null,
+      numbersForm(true),
+      h("div", { class: "btns" },
+        h("button", { class: "btn main", onclick: applySchedule }, "Update My Schedule"),
+        h("button", { class: "btn", onclick: () => { Object.assign(up, { read: null, problem: "", text: "", open: true }); render(); document.getElementById("picture")?.focus(); } }, "Try Another Picture"),
+        h("button", { class: "btn", onclick: () => { Object.assign(up, { read: null, problem: "", text: "", open: false }); render("upload-open"); } }, "Cancel")));
+  }
+
   function viewSchedule() {
     const list = picked(ui.term);
     const pairs = clashes(list);
@@ -850,12 +1006,15 @@
     return [
       hero(`${termName(ui.term)} Schedule`, `${plural(keys.length, "class", "es")}, ${plural(hours, "hour")}. Use the class numbers to enroll in BuckeyeLink.`, [
         termCodes.length > 1 ? termSelect() : null,
+        h("button", { class: "btn", id: "upload-open", "aria-expanded": String(up.open), onclick: () => { Object.assign(up, { open: !up.open, read: null, problem: "", undo: null }); render("upload-open"); } }, "Upload My Schedule"),
         REQ.draftPicks[ui.term]?.length ? h("button", { class: "btn", onclick: () => {
           if (!confirm("Replace this schedule with the suggested one?")) return;
           useDraft(ui.term); save(); render();
         } }, "Use Suggested Schedule") : null,
         h("button", { class: "btn", onclick: () => window.print() }, "Print")]),
       h("div", { class: "wrap page" },
+        up.undo ? h("div", { class: "tip", id: "schedule-done", tabindex: "-1" }, h("b", null, "Your Schedule Is Updated. "), "Not what you wanted? ", h("button", { class: "linkbtn", onclick: () => { state = JSON.parse(up.undo); up.undo = null; save(); say("Your old schedule is back"); render(); } }, "Undo")) : null,
+        up.read?.term === ui.term ? scheduleReview() : up.open ? uploadCard() : null,
         load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
           plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,
         ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${ideas.length > 1 ? "They have" : "It has"} open seats and the prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
@@ -1266,6 +1425,7 @@
           "From your audit: your major, the classes you've finished or are taking (code, title, hours and term), and what your audit says is left. Your name and student ID are never saved.",
           "Your grades, only if you check \u201cAlso keep my grades.\u201d They're used only for the GPA calculator.",
           "Your plan: the semesters, times and classes you pick, classes you mark as done, and your specialization choice.",
+          "From a schedule picture: only the classes you confirm. The picture is read inside your browser and is never uploaded or saved.",
           "Your settings: your color and whether past grades are shown."),
           h("p", null, "Nothing is saved until you add an audit, try the made-up student, or change a setting.")),
         part("Why There's No Cookie Banner",
@@ -1280,7 +1440,7 @@
           "Links to Ohio State, Rate My Professors and Finder open in a new tab and follow those sites' own rules. They only see the class or teacher you clicked, never your audit.")),
         part("About This Project",
           h("p", null, "A student project, not run or approved by Ohio State. Class times and seats come from Ohio State's public class pages, and past grades come from public records prepared by Finder. The photos were taken by the planner's maker. Check your plan with your advisor before you enroll."),
-          h("p", { class: "soft" }, "Last updated December 17, 2026.")),
+          h("p", { class: "soft" }, "Last updated December 19, 2026.")),
         h("p", null, h("a", { href: NEW ? "#audit" : "#left" }, "Back to the Planner")))),
     ];
   }
