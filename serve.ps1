@@ -2,7 +2,7 @@
 # Only this computer can open it. You don't need this when you double-click index.html.
 param([int]$Port = 8765)
 $root = $PSScriptRoot
-$types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8' }
+$types = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.jpg' = 'image/jpeg'; '.woff2' = 'font/woff2' }
 $listener = New-Object Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()

@@ -8,7 +8,9 @@ This is a student project. It isn't run or approved by Ohio State. Check your pl
 
 ## Your audit stays with you
 
-The PDF is read inside your browser and never uploaded. Your name and student ID aren't saved. Your plan is kept in that browser only, and you can remove it from the Your Audit page.
+The PDF is read inside your browser and never uploaded. Your name and student ID aren't saved, and grades are kept only if you choose. Your plan is kept in that browser only, and you can remove it from the Your Audit page.
+
+The site uses no cookies, ads, trackers or analytics, and it loads nothing from other sites. The Privacy and Storage page, linked at the bottom of every page, lists everything it saves.
 
 ## Open it
 
@@ -29,6 +31,7 @@ Open an issue and say what you expected and what you saw. **Don't post your audi
 - Seats: the College of Arts and Sciences' public daily schedule
 - Past grades: [Finder](https://github.com/EnesYilmazcode/Finder) by Enes Yilmaz, made from Ohio State public records and used with permission under its MIT license ([copy](LICENSE-Finder.txt))
 - Teacher ratings: links to Rate My Professors only, with no scores copied. Finder's teacher list helped match each page.
-- Fonts: Nunito Sans and Zilla Slab from Google Fonts
+- Fonts in `fonts/`: Nunito Sans and Zilla Slab, from Google Fonts, under the SIL Open Font License (license copies in that folder). They're stored here, so the page doesn't contact Google.
+- Photos in `img/`: taken by this project's owner. Please don't reuse them without asking.
 
 This project isn't run or approved by any of these sites.

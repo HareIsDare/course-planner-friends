@@ -1,7 +1,11 @@
+/* Fonts are stored with the site (SIL Open Font License, see fonts/), so pages never contact a font service. */
+@font-face { font-family: "Nunito Sans"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("fonts/nunito-sans-latin.woff2") format("woff2"); }
+@font-face { font-family: "Zilla Slab"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/zilla-slab-600-latin.woff2") format("woff2"); }
+@font-face { font-family: "Zilla Slab"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/zilla-slab-700-latin.woff2") format("woff2"); }
 :root {
   color-scheme: light dark;
   /* These shades all follow the color wheel. */
-  --k-main: #ba0c2f; --k-ink: #a30a29; --k-ink-dark: #ff8fa3; --k-tint: #fde8ec; --k-tint-dark: #47151f; --k-header: #a00a28; --k-header-hover: #c22a48; --k-sky: #c30d32; --k-sky-low: #e2445c; --k-deep: #8d0823; --k-left: #7d0821; --k-ground: #5c0519; --k-pale: #ffd3cb; --k-path: #f5aa9c; --k-sun: #ff9a86; --k-cloud: #ee6a77; --k-far: #b50f30; --k-leaf-far: #990b29; --k-leaf: #740820; --k-trunk: #3d0410; --k-wall: #8a0a26; --k-shade: #6a061c; --k-roof: #4d0414; --k-edge: #d04a60; --k-door: #33020c;
+  --k-main: #ba0c2f; --k-ink: #a30a29; --k-ink-dark: #ff8fa3; --k-tint: #fde8ec; --k-tint-dark: #47151f; --k-header: #a00a28; --k-header-hover: #c22a48; --k-sky: #c30d32; --k-sky-low: #d23a52; --k-deep: #8d0823; --k-left: #7d0821; --k-ground: #5c0519; --k-pale: #ffd3cb; --k-path: #f5aa9c; --k-sun: #ff9a86; --k-cloud: #ee6a77; --k-far: #b50f30; --k-leaf-far: #990b29; --k-leaf: #740820; --k-trunk: #3d0410; --k-wall: #8a0a26; --k-shade: #6a061c; --k-roof: #4d0414; --k-edge: #d04a60; --k-door: #33020c;
   --bg: #ffffff; --card: #ffffff; --sunk: #f3f2f2; --ink: #212325; --soft: #595c60; --line: #dcdcde;
   --red: var(--k-main); --red-ink: var(--k-ink); --full: #a30a29; --t-spare: #fde8ec; --charcoal: #212325; --on-charcoal: #ffffff;
   --ok: #17673f; --ok-tint: #dcf1e5; --warn: #844b00; --warn-tint: #ffecca;
@@ -33,6 +37,9 @@ a { color: var(--red-ink); }
 small { font-size: 14px; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 20; background: var(--card); color: var(--ink); font-weight: 800; padding: 10px 16px; border-radius: 10px; }
+.skip:focus { top: 12px; }
+main:focus { outline: none; }
 .wrap { width: 100%; max-width: 1288px; margin-inline: auto; padding-inline: 24px; }
 .page { padding-top: 32px; padding-bottom: 64px; }
 
@@ -69,12 +76,9 @@ h1 svg { width: 34px; height: 34px; }
 .hero p { font-size: 17.5px; font-weight: 600; margin-top: 10px; max-width: 470px; }
 .hero .btns { margin-top: 16px; }
 .hero .btn { border-color: #fff; background: #fff; color: var(--k-deep); }
-.scene { position: absolute; right: 0; bottom: 0; height: 100%; aspect-ratio: 1440 / 420; }
-.scene svg { width: 100%; height: 100%; overflow: visible; display: block; }
-.sun { fill: var(--k-sun); } .cloud { fill: var(--k-cloud); } .far { fill: var(--k-far); } .leaf-far { fill: var(--k-leaf-far); } .trunk { fill: var(--k-trunk); }
-.wall { fill: var(--k-wall); } .shade { fill: var(--k-shade); } .roof { fill: var(--k-roof); } .edge { fill: var(--k-edge); } .lit { fill: #ffd9a8; } .door { fill: var(--k-door); }
-.clock { fill: #fff3e2; } .hand { fill: none; stroke: var(--k-roof); stroke-width: 4; stroke-linecap: round; } .pole { fill: var(--k-roof); } .flag { fill: #fff; }
-.lawn { fill: var(--k-ground); } .path { fill: var(--k-path); } .leaf { fill: var(--k-leaf); }
+/* The photo fades into the banner color, so the words always sit on a solid color. */
+.photo { position: absolute; right: 0; top: 0; width: min(64%, 1000px); height: 100%; object-fit: cover; display: block;
+  -webkit-mask-image: linear-gradient(to right, transparent 18%, #000 62%); mask-image: linear-gradient(to right, transparent 18%, #000 62%); }
 
 .bar { display: flex; gap: 4px; margin-top: 22px; max-width: 520px; }
 .bar i { font-style: normal; font-weight: 800; font-size: 14.5px; padding: 9px 4px; text-align: center; white-space: nowrap; min-width: 68px; }
@@ -256,7 +260,7 @@ option { background: var(--card); color: var(--ink); }
 @media (max-width: 1080px) {
   .tabs { gap: 2px; } .tabs a { padding: 10px 13px; }
   .hero.tall { height: auto; display: block; padding: 32px 0 218px; }
-  .hero.tall .scene { height: 200px; }
+  .hero.tall .photo { top: auto; bottom: 0; width: 100%; height: 200px; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
   .hero.tall h2 { font-size: 60px; }
   .split { grid-template-columns: 320px minmax(0, 1fr); gap: 22px; }
   .sec { grid-template-columns: minmax(0, 1fr) 104px; }
@@ -269,7 +273,7 @@ option { background: var(--card); color: var(--ink); }
   .paint { order: 2; } .tabs { order: 3; width: 100%; margin-left: -8px; }
   .split { grid-template-columns: minmax(0, 1fr); }
   .hero:not(.tall) { height: auto; padding: 26px 0 150px; }
-  .hero:not(.tall) .scene { height: 136px; }
+  .hero:not(.tall) .photo { top: auto; bottom: 0; width: 100%; height: 136px; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
 }
 @media (max-width: 600px) {
   .wrap { padding-inline: 16px; }
@@ -279,7 +283,7 @@ option { background: var(--card); color: var(--ink); }
   h1 { width: 100%; font-size: 22px; } h1 svg { width: 28px; height: 28px; }
   .tabs { width: 100%; gap: 2px; } .tabs { overflow-x: auto; scrollbar-width: none; margin-left: 0; } .tabs a { flex: 1 0 auto; text-align: center; padding: 10px 6px; font-size: 13.5px; }
   .hero h2 { font-size: 36px; } .hero.tall h2 { font-size: 50px; }
-  .hero.tall .scene { height: 190px; }
+  .hero.tall .photo { height: 190px; }
   .road .wrap { padding-inline: 6px; }
   .road ol { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 18px; } .road li:nth-child(3n+1)::before { display: none; }
   .road b { font-size: 13.5px; } .road small { font-size: 13px; } .road i { width: 44px; height: 44px; line-height: 39px; font-size: 19px; } .road li + li::before { top: 20px; }
@@ -288,7 +292,7 @@ option { background: var(--card); color: var(--ink); }
   .foot .wrap { grid-template-columns: minmax(0, 1fr); }
 }
 @media print {
-  .top, .foot, .btns, .linkbtn, .slot-act, .scene { display: none; }
+  .top, .foot, .btns, .linkbtn, .slot-act, .photo, .skip { display: none; }
   .hero { height: auto; background: none; color: #000; }
   body { background: #fff; }
   .block, .pick-top, .term-top, .badge { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -309,6 +313,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .drop .btn { display: inline-flex; align-items: center; min-height: 50px; padding-inline: 26px; font-size: 17px; }
 .drop:hover .btn, .drop.over .btn { background: var(--k-deep); border-color: var(--k-deep); }
 .drop.over { border-style: solid; } .drop.busy { opacity: .7; pointer-events: none; }
+.drop.off { border-color: var(--line); background: var(--sunk); cursor: not-allowed; } .drop.off .btn { background: var(--sunk); border-color: var(--soft); color: var(--soft); }
+.drop.off:hover .btn { background: var(--sunk); border-color: var(--soft); }
+.check.consent { align-items: flex-start; margin-bottom: 16px; max-width: 62ch; line-height: 1.45; } .consent input { flex: none; margin-top: 2px; }
+.policy { display: grid; gap: 20px; max-width: 760px; }
+.policy section { padding: 22px 26px; display: grid; gap: 10px; } .policy h2 { font: 700 24px/1.15 var(--slab); }
+.policy ul { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
 .drop:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
 .drop + .alert { margin: 16px 0 0; }
 .private { margin: 20px 0; max-width: 62ch; }

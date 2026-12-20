@@ -391,39 +391,22 @@
     });
   }
 
-  // The campus picture is drawn here so the page works offline.
-  function scene() {
-    const win = (x, y, w, t) => `<path class="lit" d="M${x} ${y + t}v-${t - w / 2}a${w / 2} ${w / 2} 0 0 1 ${w} 0v${t - w / 2}z"/>`;
-    const row = (from, n, gap, y, w, t) => Array.from({ length: n }, (_, i) => win(from + i * gap, y, w, t)).join("");
-    const tree = (x, y, r, c) => `<g><path class="trunk" d="M${x - 4} ${y}h8v${r * 1.5}h-8z"/><circle class="${c}" cx="${x}" cy="${y - r * 0.3}" r="${r}"/><circle class="${c}" cx="${x - r * 0.75}" cy="${y + r * 0.25}" r="${r * 0.68}"/><circle class="${c}" cx="${x + r * 0.75}" cy="${y + r * 0.2}" r="${r * 0.72}"/></g>`;
-    const box = h("div", { class: "scene", "aria-hidden": "true" });
-    box.innerHTML = `<svg viewBox="0 0 1440 420">
-      <circle class="sun" cx="838" cy="190" r="112"/>
-      <path class="cloud" d="M560 118h190a17 17 0 0 0 0-34h-34a34 34 0 0 0-64-10a24 24 0 0 0-42 10h-50a17 17 0 0 0 0 34zM1230 84h150a14 14 0 0 0 0-28h-30a27 27 0 0 0-52-7a20 20 0 0 0-34 7h-34a14 14 0 0 0 0 28z"/>
-      <path class="far" d="M-3000 330H420q90-56 190-30q80-58 180-18q110-54 220 6h300q90-46 170-12h900v160H-3000z"/>
-      ${tree(700, 318, 40, "leaf-far")}${tree(790, 324, 34, "leaf-far")}${tree(1392, 306, 52, "leaf-far")}
-      <path class="roof" d="M862 232l36-58h356l36 58z"/>
-      <path class="wall" d="M874 230h404v152H874z"/>
-      <path class="shade" d="M1150 230h128v152h-128z"/>
-      <path class="roof" d="M888 230l52-66l52 66zM1160 230l52-66l52 66z"/>
-      <path class="wall" d="M900 228h80v154h-80z"/><path class="shade" d="M1172 228h80v154h-80z"/>
-      <path class="wall" d="M1030 96h92v286h-92z"/><path class="shade" d="M1084 96h38v286h-38z"/>
-      <path class="roof" d="M1020 98l56-92l56 92z"/><path class="edge" d="M1020 98h112v9h-112zM874 230h156v6H874zM1122 230h156v6h-156z"/>
-      <path class="pole" d="M1074 -22h4v34h-4z"/><path class="flag" d="M1078 -22q14-6 26 0t20 0v17q-10 5-22 0t-24 0z"/>
-      <circle class="clock" cx="1076" cy="140" r="23"/><path class="hand" d="M1076 125v15l11 7"/>
-      ${row(1046, 3, 22, 184, 14, 34)}${row(1046, 3, 22, 242, 14, 34)}
-      ${row(914, 3, 22, 250, 13, 34)}${row(914, 3, 22, 312, 13, 36)}${row(1186, 3, 22, 250, 13, 34)}${row(1186, 3, 22, 312, 13, 36)}
-      ${row(994, 1, 22, 250, 15, 34)}${row(994, 1, 22, 312, 15, 36)}${row(1140, 1, 22, 250, 15, 34)}${row(1140, 1, 22, 312, 15, 36)}
-      <path class="door" d="M1056 382v-42a20 20 0 0 1 40 0v42z"/>
-      <path class="lawn" d="M-3000 384H760q320-18 680 0h900v60H-3000z"/>
-      <path class="path" d="M1058 380h36q-20 22-130 42H792q230-16 266-42z"/>
-      ${tree(842, 336, 36, "leaf")}${tree(1324, 330, 44, "leaf")}${tree(1414, 344, 34, "leaf")}
-    </svg>`;
-    return box;
+  // Photos taken by the person who made this planner. Each page gets its own.
+  const PHOTOS = {
+    audit: ["mountains", "Snowy mountain peaks rising above a sea of clouds"],
+    left: ["cloud", "A tall white cloud lit by the evening sun"],
+    schedule: ["trees", "White clouds over green treetops on a sunny day"],
+    plan: ["sunset", "An orange sun setting behind dark trees"],
+    classes: ["dusk", "Dark clouds in a blue sky just after sunset"],
+    privacy: ["mountains", "Snowy mountain peaks rising above a sea of clouds"],
+  };
+  function photo() {
+    const [name, alt] = PHOTOS[tab()] ?? PHOTOS.left;
+    return h("img", { class: "photo", src: `img/${name}-1600.jpg`, srcset: `img/${name}-800.jpg 800w, img/${name}-1600.jpg 1600w`, sizes: "(max-width: 900px) 100vw, 64vw", width: 1600, height: 620, alt, decoding: "async" });
   }
 
   function hero(title, text, extra, cls) {
-    return h("section", { class: `hero ${cls ?? ""}` }, scene(),
+    return h("section", { class: `hero ${cls ?? ""}` }, photo(),
       h("div", { class: "wrap" }, h("h2", null, title), text ? h("p", null, text) : null, extra ? h("div", { class: "btns" }, extra) : null));
   }
 
@@ -537,7 +520,7 @@
       h("label", { for: "need" }, "Do I Need This Class?"),
       h("div", { class: "need-row" },
         h("input", { type: "search", id: "need", list: "need-list", autocomplete: "off", placeholder: "Try ANTHROP 2200", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); } }),
-        h("button", { class: "btn main" }, "Check")),
+        h("button", { class: "btn main", "aria-label": "Check if I need this class" }, "Check")),
       h("datalist", { id: "need-list" }, [...KNOWN].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
       out);
   }
@@ -781,7 +764,7 @@
     const tip = AUDIT.tip && !marked.length ? AUDIT.tip
       : AUDIT.leftHours !== undefined && !marked.length && Math.abs(AUDIT.leftHours - left) > 1 ? `Your audit says ${AUDIT.leftHours} hours left, and this planner counts ${left}. Ask which electives you still need.` : "";
     return [
-      h("section", { class: "hero tall" }, scene(), h("div", { class: "wrap" },
+      h("section", { class: "hero tall" }, photo(), h("div", { class: "wrap" },
         h("h2", null, `${left} Hours to Go`),
         h("p", null, done || now ? `You've finished ${done} hours and you're taking ${now} now.` : "Here's everything left, from your first class to your last."),
         h("div", { class: "bar", role: "img", "aria-label": `${done} hours done, ${now} in progress, ${left} left` },
@@ -1068,7 +1051,16 @@
   let found = null;
   let problem = "";
   let busy = false;
-  const keepBox = { grades: true, plan: true };
+  // Grades are only kept if the student asks. Agreeing to read the audit lasts until the page closes.
+  const keepBox = { grades: false, plan: true };
+  let agreed = false;
+  function removeData() {
+    if (!confirm("Remove the audit, plan and settings saved in this browser? This can't be undone.")) return;
+    Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
+    if (!VISITOR) localStorage.removeItem("degree-planner-color");
+    history.replaceState(null, "", "#left");
+    location.reload();
+  }
 
   // ---------- Specialization ----------
   let wish = TRACK;
@@ -1180,14 +1172,18 @@
 
   function picker() {
     return h("div", null,
-      h("label", { class: `drop${busy ? " busy" : ""}`,
+      h("label", { class: "check consent" },
+        h("input", { type: "checkbox", id: "agree", checked: agreed, "aria-describedby": "agree-more", onchange: (e) => { agreed = e.target.checked; problem = null; render("agree"); } }),
+        h("span", null, "I agree to let this page read my audit inside this browser and save my classes and plan here until I remove them.")),
+      h("p", { class: "soft", id: "agree-more", style: "margin: -8px 0 16px; max-width: 62ch" }, "Nothing is uploaded. ", h("a", { href: "#privacy" }, "Read what's saved and how to remove it"), "."),
+      h("label", { class: `drop${busy ? " busy" : ""}${agreed ? "" : " off"}`,
         ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("over"); },
         ondragleave: (e) => e.currentTarget.classList.remove("over"),
-        ondrop: (e) => { e.preventDefault(); openFile(e.dataTransfer.files[0]); } },
-        h("input", { type: "file", id: "file", class: "sr", accept: ".pdf,.json,application/pdf,application/json", onchange: (e) => openFile(e.target.files[0]) }),
+        ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); if (agreed) openFile(e.dataTransfer.files[0]); else { problem = "Check the box above first, then add your audit."; render("agree"); } } },
+        h("input", { type: "file", id: "file", class: "sr", disabled: !agreed, "aria-describedby": "drop-note", accept: ".pdf,.json,application/pdf,application/json", onchange: (e) => openFile(e.target.files[0]) }),
         h("b", null, busy ? "Reading Your Audit…" : "Drop Your Audit PDF Here"),
         h("span", { class: "btn main" }, "Choose a File"),
-        h("small", null, "A backup file from this planner works too.")),
+        h("small", { id: "drop-note" }, agreed ? "A backup file from this planner works too." : "Check the box above to add your audit.")),
       problem ? h("p", { class: "alert", role: "alert" }, problem) : null);
   }
 
@@ -1218,7 +1214,7 @@
       backup ? h("p", null, "This replaces the plan saved in this browser.") : [
         audit.needs ? null : h("div", { class: "wish" }, h("label", { for: "wish" }, specName(audit) ? `Your Audit Says ${specName(audit)}. Still Want It?` : "Which Specialization Do You Want?"),
           specSelect("wish", audit, wishNew, (v) => { wishNew = v; render("wish"); }), specNotes(audit, wishNew, plan)),
-        box("grades", "Keep my grades for the GPA calculator"),
+        box("grades", "Also keep my grades, for the GPA calculator"),
         keepable ? box("plan", "Keep the plan I already made") : null],
       h("div", { class: "btns" },
         h("button", { class: "btn main", onclick: () => store(found, !backup && keepable && keepBox.plan) }, backup ? "Open Backup" : "Use This Audit"),
@@ -1231,7 +1227,7 @@
       hero(NEW ? "Plan Your Ohio State Degree" : "Your Audit", NEW ? "See what you still need, which classes have seats, and when you could graduate." : "Add a new audit when your classes change, or save a copy of your plan."),
       h("div", { class: "wrap page audit" },
         h("div", null, found ? review() : picker(), NEW || found || PLAN.byAudit ? null : specCard(),
-          h("p", { class: "private" }, h("b", null, "Your Audit Stays With You. "), "It's read inside this browser and never uploaded. Your name and student ID aren't saved."),
+          h("p", { class: "private" }, h("b", null, "Your Audit Stays With You. "), "It's read inside this browser and never uploaded. Your name and student ID aren't saved. ", h("a", { href: "#privacy" }, "Privacy and Storage")),
           NEW ? h("div", { class: "btns" },
             h("button", { class: "btn", onclick: () => store({ audit: D.SAMPLE, grades: { repeated: [] } }, false) }, "Try a Made-Up Student"),
             h("button", { class: "btn", onclick: () => store({ audit: { program: D.SAMPLE.program, courses: [] }, grades: { repeated: [] } }, false) }, "Start a CSE Plan Without an Audit"),
@@ -1248,14 +1244,44 @@
             h("p", null, SAVED ? "It's saved in this browser only. To use it on another device, save a backup and open it there." : "This copy uses the audit in your planner folder. Adding a new one here takes its place."),
             h("div", { class: "btns" },
               h("button", { class: "btn", onclick: saveBackup }, "Save a Backup"),
-              SAVED ? h("button", { class: "btn", onclick: () => {
-                if (!confirm("Remove the audit and plan saved in this browser? This can't be undone.")) return;
-                Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
-                history.replaceState(null, "", "#left");
-                location.reload();
-              } }, "Remove My Data") : null),
+              SAVED ? h("button", { class: "btn", onclick: removeData }, "Remove My Data") : null),
             OWN ? h("p", null, h("a", { href: "?visitor", target: "_blank", rel: "noopener" }, "See What a New Visitor Sees ↗")) : null,
             VISITOR ? h("p", null, h("a", { href: location.pathname }, "Leave Visitor Mode")) : null))),
+    ];
+  }
+
+  function viewPrivacy() {
+    const part = (title, ...kids) => h("section", { class: "card" }, h("h2", null, title), ...kids);
+    const list = (...items) => h("ul", null, items.map((x) => h("li", null, x)));
+    const out = (url, text) => h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text, h("span", { class: "sr" }, ", opens a new tab"), "\u00a0↗");
+    return [
+      hero("Privacy and Storage", "What this planner keeps, where it keeps it, and how to remove it."),
+      h("div", { class: "wrap page" }, h("div", { class: "policy" },
+        part("The Short Version", list(
+          "Your audit is read inside your browser. It's never uploaded or sent anywhere.",
+          "What you save stays in this browser on this device. This site uses no cookies.",
+          "There are no accounts, ads, trackers or analytics, and the page loads nothing from other sites.",
+          "You can remove everything at any time.")),
+        part("What Gets Saved", list(
+          "From your audit: your major, the classes you've finished or are taking (code, title, hours and term), and what your audit says is left. Your name and student ID are never saved.",
+          "Your grades, only if you check \u201cAlso keep my grades.\u201d They're used only for the GPA calculator.",
+          "Your plan: the semesters, times and classes you pick, classes you mark as done, and your specialization choice.",
+          "Your settings: your color and whether past grades are shown."),
+          h("p", null, "Nothing is saved until you add an audit, try the made-up student, or change a setting.")),
+        part("Why There's No Cookie Banner",
+          h("p", null, "This site doesn't use cookies. It saves only what you ask it to, in your own browser's storage, so your plan is still here next time. None of it is used to track you or shared with anyone. You agree to this with the checkbox before you add your audit.")),
+        part("How to Remove It",
+          list("Press Remove My Data on the Your Audit page.", "Or clear this site's data in your browser's settings."),
+          SAVED ? h("div", { class: "btns" }, h("button", { class: "btn", onclick: removeData }, "Remove My Data")) : null),
+        part("Backups",
+          h("p", null, "Save a Backup puts a file on your device with your classes, plan and any grades you kept. Treat it like your audit, and don't post it anywhere.")),
+        part("Other Sites", list(
+          ["GitHub Pages hosts this site. Like most web hosts, GitHub keeps basic visit logs, such as your IP address, for security. ", out("https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement", "GitHub's Privacy Statement")],
+          "Links to Ohio State, Rate My Professors and Finder open in a new tab and follow those sites' own rules. They only see the class or teacher you clicked, never your audit.")),
+        part("About This Project",
+          h("p", null, "A student project, not run or approved by Ohio State. Class times and seats come from Ohio State's public class pages, and past grades come from public records prepared by Finder. The photos were taken by the planner's maker. Check your plan with your advisor before you enroll."),
+          h("p", { class: "soft" }, "Last updated December 17, 2026.")),
+        h("p", null, h("a", { href: NEW ? "#audit" : "#left" }, "Back to the Planner")))),
     ];
   }
 
@@ -1267,19 +1293,21 @@
     document.getElementById("foot").replaceChildren(h("div", { class: "wrap" },
       h("div", null, h("h2", null, "Keep It Fresh"),
         h("p", null, `Classes and seats were saved ${when}. `, age >= 2 ? h("strong", null, `That's ${age} days old. `) : "", /^(localhost|127\.0\.0\.1|)$/.test(location.hostname) ? "To refresh, double-click “Update classes” in the planner folder, then reload this page." : "Check OSU for the latest seats."),
-        h("p", null, "This isn't an official audit. Check with your advisor before you enroll."),
+        h("p", null, "This isn't an official audit. Check with your advisor before you enroll. It's a student project, not run or approved by Ohio State."),
+        h("p", null, h("a", { href: "#privacy" }, "Privacy and Storage")),
         NEW ? null : h("p", null, h("a", { href: "#audit" }, "Update or Remove Your Audit"))),
       h("nav", { "aria-label": "Sources and credits" }, h("h2", null, "Sources and Credits"),
         h("h3", null, "Ohio State"), REQ.sources.filter((s) => !PLAN.byAudit || !/CSE/.test(s.label)).map((s) => credit(s.url, cap(s.label))), PLAN.pages.filter((p) => p.url).map((p) => credit(p.url, `${AUDIT.program} Class Lists`)),
         h("h3", null, "Past Grades"), credit("https://enesyilmazcode.github.io/Finder/", "Finder by Enes Yilmaz", "OSU public records, used with permission"),
         credit("https://github.com/EnesYilmazcode/Finder/blob/main/LICENSE", "Finder's License"),
         h("h3", null, "Teacher Ratings"), credit("https://www.ratemyprofessors.com/school/724", "Rate My Professors", "Links only, no ratings are copied. Finder helped match the pages."),
-        h("h3", null, "Fonts"), credit("https://fonts.google.com/", "Google Fonts", "Nunito Sans and Zilla Slab"),
+        h("h3", null, "Fonts"), h("div", null, h("small", null, "Nunito Sans and Zilla Slab, stored with this site under the SIL Open Font License")),
+        h("h3", null, "Photos"), h("div", null, h("small", null, "Taken by this planner's maker. Please don't reuse them without asking.")),
         h("p", null, h("small", null, "This planner isn't run or approved by any of these sites.")))));
   }
 
-  const VIEWS = { left: viewLeft, schedule: viewSchedule, plan: viewPlan, classes: viewClasses, audit: viewAudit };
-  const tab = () => (NEW ? "audit" : VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "left");
+  const VIEWS = { left: viewLeft, schedule: viewSchedule, plan: viewPlan, classes: viewClasses, audit: viewAudit, privacy: viewPrivacy };
+  const tab = () => (location.hash === "#privacy" ? "privacy" : NEW ? "audit" : VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "left");
   function render(focusId) {
     const t = tab();
     const keep = focusId ? document.getElementById(focusId) : null;
@@ -1299,6 +1327,7 @@
     else scrollTo(0, 0);
     ui.toDetail = ui.toSpec = false;
   });
+  document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
   document.body.classList.toggle("fresh", NEW);
   render();
   footer();
