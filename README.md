@@ -6,6 +6,10 @@ The BS in Computer Science and Engineering has its rules built in. For other maj
 
 This is a student project. It isn't run or approved by Ohio State. Check your plan with an advisor before you enroll.
 
+**Try it:** [hareisdare.github.io/course-planner-friends](https://hareisdare.github.io/course-planner-friends/). Click "Try a Made-Up Student" to look around without an audit.
+
+![The Schedule page for the made-up student, showing five Spring 2027 classes on a weekly grid](docs/schedule.png)
+
 ## Your audit stays with you
 
 The PDF is read inside your browser and never uploaded. Your name and student ID aren't saved, and grades are kept only if you choose. Your plan is kept in that browser only, and you can remove it from the Your Audit page.
@@ -16,8 +20,18 @@ The site uses no cookies, ads, trackers or analytics, and it loads nothing from 
 
 ## Open it
 
-- **Online:** use the link in this repository's About box.
+- **Online:** [hareisdare.github.io/course-planner-friends](https://hareisdare.github.io/course-planner-friends/)
 - **On your computer:** download the project and double-click `index.html`.
+
+## How it's built
+
+Plain JavaScript, HTML and CSS, about 4,000 lines, with no libraries and no server. Everything runs in the browser, which is what keeps the audit private.
+
+- **Reading the audit PDF** (`audit.js`): a small PDF reader written for this project. It finds the page objects, unpacks the compressed text with the browser's built-in `DecompressionStream`, maps each font back to real letters, and turns the audit's lines into finished, in-progress and missing requirements.
+- **Reading a schedule screenshot** (`schedule.js`): it doesn't guess at letters like normal OCR. It finds the colored class boxes, draws the real OSU sections in common fonts, and scores how closely each box matches. A box it isn't sure about is left out instead of filled in wrong.
+- **Planning** (`degree.js`): builds the list of what's left, reads prereqs from OSU's own wording (like "1250, 1260 or 1270" versus "2800, Math 2174 or 2415"), spreads classes over semesters in prereq order, and picks one section per class so nothing overlaps, preferring open seats.
+- **Data** (`update-*.ps1`): PowerShell scripts pull classes and seat counts from Ohio State's public pages and past grades from Finder, and save them as plain files the page loads.
+- **Privacy by design:** a strict Content Security Policy blocks every outside request, so the page can't send your audit anywhere even by mistake. Your plan lives only in your browser's local storage.
 
 ## Update the classes and seats
 
