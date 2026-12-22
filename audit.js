@@ -190,7 +190,7 @@ window.AUDIT_READER = (() => {
   const GE_OTHER = [...FILLS.slice(0, 8), [/^Math(ematical)? and Quantitative|^Mathematical/i, "ge-math"], [/^Natural Science/i, "ge-science"], [/^GE Reflection/i, "ge-reflect"]];
   // Goes up when audits saved by an older version of this page should be added again.
   const READER = 2;
-  const NOT_CLASSES = /\bCheck\b|Residency|\bGPA\b|Transfer Credit|Total .*Hours|^ORC /i;
+  const NOT_CLASSES = /\bCheck\b|Residency|\bGPA\b|Transfer Credit|Total .*Hours|\s-\s[\d.]+ Hours\b|^ORC /i;
 
   function programOf(rows) {
     const at = rows.findIndex((r) => r.size < 12.5 && / - [A-Z&]{2,}-[A-Z]{2,}\b/.test(r.main));
@@ -281,6 +281,8 @@ window.AUDIT_READER = (() => {
     let got = 0;
     for (const s of outline(rows)) {
       if (/Unmatched|General Graduation|A Maximum Of|Approved Hours/i.test(s.title)) continue;
+      // A part that only counts total hours, like "Mechanical Engineering - 129 Hours", has no classes to plan.
+      if (s.kids.length && s.kids.every((k) => NOT_CLASSES.test(k.title))) continue;
       const inGE = /General Education/i.test(s.title);
       const name = inGE ? "General Education Extras" : /Language|Civic Literacy/i.test(s.title) ? "College and State Requirements" : program;
       const trail = [];
@@ -362,13 +364,16 @@ window.AUDIT_READER = (() => {
     const rows = rowsOf(pages);
     const text = rows.map((r) => r.main).join("\n");
     if (!rows.length || !/audit|requirement/i.test(text)) throw new AuditError("No audit was found in that PDF. A scan or photo won't work, so save the PDF straight from OSU's degree audit page.");
+    // OSU's old audit system still makes a one-page PDF that only says to use the new one.
+    if (/NO LONGER ACTIVE/i.test(text) && /DEGREEPLANNER\.OSU\.EDU/i.test(text)) throw new AuditError("That PDF is from OSU's old audit system, which is no longer used. Open Buckeye Degree Planner at degreeplanner.osu.edu, run your audit there, and save that one as a PDF.");
     const cse = /BSCSE|CSENG-\s?BS/.test(text);
     const program = cse ? "BS Computer Science and Engineering" : programOf(rows);
     if (!cse && !MAJORS.test(program)) {
       throw new AuditError(program ? `This planner covers computer science, math, physics and engineering majors. This audit is for ${program}, so it can't be used here yet.` : "The major on this audit couldn't be read. Try saving it again from OSU's degree audit page.");
     }
     const fillers = cse ? FILLS : GE_OTHER;
-    const oldGE = !/New General Education/i.test(text);
+    // The General Education rules from Autumn 2022 on have a Launch Seminar, Themes and a Reflection, whatever the heading says.
+    const oldGE = !/New General Education|GE Launch Seminar|^Theme: |GE Reflection|Race, Ethnicity,? and Gender Diversity/im.test(text);
 
     const found = new Map();
     const seen = new Map();

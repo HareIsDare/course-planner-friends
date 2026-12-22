@@ -14,8 +14,21 @@
   // with its own separate storage, so it can't change your plan.
   const VISITOR = /[?&]visitor\b/.test(location.search);
   const keyName = (name) => `${VISITOR ? "visitor-" : ""}degree-planner-${name}`;
-  const KEYS = { state: keyName("v1"), audit: keyName("audit"), marked: keyName("marked"), gpa: keyName("gpa"), grades: keyName("show-grades"), track: keyName("track") };
+  const KEYS = { state: keyName("v1"), audit: keyName("audit"), marked: keyName("marked"), gpa: keyName("gpa"), grades: keyName("show-grades"), track: keyName("track"), pace: keyName("pace") };
   const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  // How the student wants to go: the most classes a semester, summer classes, semesters off, a goal and class times.
+  const TERM_CODE = /^1\d\d[248]$/;
+  function cleanPace(p) {
+    const out = {};
+    if (!p || typeof p !== "object") return out;
+    if ([1, 2, 3, 4].includes(p.classes)) out.classes = p.classes;
+    if ([1, 2, 3].includes(p.summer)) out.summer = p.summer;
+    if (Array.isArray(p.off) && p.off.length <= 40 && p.off.every((t) => TERM_CODE.test(t))) out.off = [...new Set(p.off)].sort();
+    if (TERM_CODE.test(p.by ?? "")) out.by = p.by;
+    if ([540, 600, 660, 720].includes(p.early)) out.early = p.early;
+    if (typeof p.days === "string" && /^[MTWRF]{1,4}$/.test(p.days)) out.days = p.days;
+    return out;
+  }
 
   // An uploaded audit comes first. Without one, the planner uses the private files in the data folder, if they're there.
   const SAVED = read(KEYS.audit);
@@ -30,7 +43,8 @@
   const marked = read(KEYS.marked) ?? [];
   // The specialization chosen here. Empty means the one on the audit, if it has one.
   const TRACK = read(KEYS.track) ?? "";
-  const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK });
+  const PACE = cleanPace(read(KEYS.pace));
+  const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK, pace: PACE });
   const REQ = { ...window.REQUIREMENTS, cseElectiveExclude: window.REQUIREMENTS.cseElectiveExclude.filter((c) => !(PLAN.spec?.requires ?? []).includes(c) || PLAN.left.some((r) => !r.kind && r.options.includes(c))), requirements: PLAN.requirements, prereqs: PLAN.prereqs, degreeHours: PLAN.degreeHours, left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
   const COURSES = PLAN.courses.map((c) => ({ ...c, grade: c.grade ?? GRADES?.grades?.[c.code] }));
   const SLOTS = REQ.left.flatMap((r) => r.slots.map((s) => ({ ...s, req: r })));
@@ -777,6 +791,7 @@
         STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
         transferTip(),
         tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
+        PACE.by && endTerm() > PACE.by ? h("p", { class: "tip" }, h("b", null, "This Plan Runs Past Your Goal. "), `It ends in ${termName(endTerm())}, and you wanted to finish by ${termName(PACE.by)}. `, h("a", { href: "#plan" }, "Change your pace"), " to see what would get you there.") : null,
         majorTip(AUDIT, true),
         AUDIT.checks?.length ? h("p", { class: "tip" }, h("b", null, "Also Still Open on Your Audit: "), `${AUDIT.checks.slice(0, 5).join("; ")}.`) : null,
         AUDIT.oldGE && !PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
@@ -1048,12 +1063,112 @@
     ];
   }
 
+  // ---------- Pace ----------
+  let paceDraft = null;
+  const paceMemo = new Map();
+  const PACES = [[0, "Full Time"], [4, "Up to 4 Classes"], [3, "Up to 3 Classes"], [2, "Up to 2 Classes"], [1, "1 Class"]];
+  const SUMMERS = [[0, "No Summer Classes"], [1, "Up to 1 Class"], [2, "Up to 2 Classes"], [3, "Up to 3 Classes"]];
+  const STARTS = [[0, "Any Time"], [540, "9 AM"], [600, "10 AM"], [660, "11 AM"], [720, "Noon"]];
+  const WEEKDAYS = [["M", "Mon"], ["T", "Tue"], ["W", "Wed"], ["R", "Thu"], ["F", "Fri"]];
+  const paceName = (p) => (p.classes ? `${PACES.find((x) => x[0] === p.classes)[1]} a Semester` : "Full Time") + (p.summer ? `, Plus ${plural(p.summer, "Class", "es")} in Summer` : "");
+  // When a plan would finish. Civic Literacy shares a class with another requirement, so it's left out.
+  function finishOf(plan) {
+    const reqOf = new Map(plan.left.flatMap((r) => r.slots.map((s) => [s.id, r])));
+    const used = Object.entries(plan.plan).filter(([id]) => !reqOf.get(id)?.overlay).map(([, v]) => v.term).filter(Boolean);
+    return { end: used.sort().pop() ?? "", count: new Set(used).size };
+  }
+  function tryPace(pace) {
+    const key = JSON.stringify(pace);
+    if (!paceMemo.has(key)) paceMemo.set(key, finishOf(D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK, pace })));
+    return paceMemo.get(key);
+  }
+  // The lightest pace that still finishes by the goal.
+  function paceFor(goal, draft) {
+    for (const classes of [1, 2, 3, 4, 0]) {
+      for (const summer of [0, 1, 2, 3]) {
+        const p = cleanPace({ off: draft.off, classes, summer });
+        if (tryPace(p).end && tryPace(p).end <= goal) return p;
+      }
+    }
+    return null;
+  }
+  function paceCard() {
+    const draft = paceDraft ?? { ...PACE };
+    const set = (change, id) => { paceDraft = cleanPace({ ...draft, ...change }); render(id); };
+    const first = REQ.planTerms[0]?.code ?? "";
+    const ahead = first ? D.termsFrom(first, 25) : [];
+    const offNow = draft.off ?? Object.keys(PLAN.away);
+    // Summers only show once summer classes are on, unless one is already set as a semester off.
+    const offOptions = ahead.slice(0, 13).filter((t) => !t.endsWith("4") || draft.summer || offNow.includes(t));
+    const posted = Object.keys(DATA.terms).sort()[0];
+    const changed = JSON.stringify(cleanPace(draft)) !== JSON.stringify(PACE);
+    const next = tryPace(cleanPace({ classes: draft.classes, summer: draft.summer, off: draft.off }));
+    const nowEnd = endTerm();
+    const late = Boolean(draft.by && next.end > draft.by);
+    const goal = late ? paceFor(draft.by, draft) : null;
+    const select = (id, label, list, value, change) => h("div", { class: "pace-field" },
+      h("label", { for: id }, label),
+      h("select", { id, onchange: (e) => change(e.target.value) }, list.map(([v, text]) => h("option", { value: v, selected: String(v) === String(value ?? (typeof v === "number" ? 0 : "")) }, text))));
+    const cell = (classes, summer) => {
+      const r = tryPace(cleanPace({ classes, summer, off: draft.off }));
+      const mine = (draft.classes ?? 0) === classes && Boolean(draft.summer) === Boolean(summer);
+      return h("td", { class: mine ? "mine" : "" }, r.end ? [h("b", null, D.termName(r.end)), h("small", null, plural(r.count, "semester"))] : "Nothing Left");
+    };
+    return h("section", { class: "card keep pace", id: "pace" },
+      h("h2", { tabindex: "-1" }, "Your Pace"),
+      h("p", { class: "soft" }, "Tell the planner how you want to go, and it builds your plan around it."),
+      h("div", { class: "pace-grid" },
+        select("pace-classes", "Classes Each Semester", PACES, draft.classes, (v) => set({ classes: Number(v) }, "pace-classes")),
+        select("pace-summer", "Summer Classes", SUMMERS, draft.summer, (v) => set({ summer: Number(v) }, "pace-summer")),
+        select("pace-by", "Graduate By", [["", "No Set Date"], ...ahead.slice(1).map((t) => [t, D.termName(t)])], draft.by, (v) => set({ by: v || undefined }, "pace-by"))),
+      draft.classes ? h("p", { class: "soft" }, "Fewer than 12 hours a semester is part time at OSU. That can change financial aid, scholarships, housing and student visas, so check with an advisor first.") : null,
+      draft.summer ? h("p", { class: "soft" }, "OSU offers fewer classes in summer, so check that the ones planned there are offered.") : null,
+      h("fieldset", { class: "changes" }, h("legend", null, "Semesters With No Classes"),
+        h("div", { class: "pace-off" }, offOptions.map((t) => h("label", { class: "check" },
+          h("input", { type: "checkbox", id: `off-${t}`, checked: offNow.includes(t), onchange: (e) => set({ off: e.target.checked ? [...offNow, t] : offNow.filter((x) => x !== t) }, `off-${t}`) }),
+          PLAN.away[t] && PLAN.away[t] !== "Time Off" ? `${D.termName(t)} (${PLAN.away[t]})` : D.termName(t))))),
+      posted ? h("fieldset", { class: "changes" }, h("legend", null, `Class Times for ${termName(posted)}`),
+        select("pace-early", "Start No Earlier Than", STARTS, draft.early, (v) => set({ early: Number(v) || undefined }, "pace-early")),
+        h("p", { class: "soft" }, "Days you'd like to keep free:"),
+        h("div", { class: "pace-off" }, WEEKDAYS.map(([d, name]) => h("label", { class: "check" },
+          h("input", { type: "checkbox", id: `free-${d}`, checked: (draft.days ?? "").includes(d), onchange: (e) => set({ days: WEEKDAYS.map((x) => x[0]).filter((x) => (x === d ? e.target.checked : (draft.days ?? "").includes(x))).join("") || undefined }, `free-${d}`) }), name))),
+        h("p", { class: "soft" }, "The planner picks sections that fit these when it can. Required classes still come first.")) : null,
+      h("div", { class: "changes", role: "status" },
+        h("b", null, next.end ? `You'd Finish in ${D.termName(next.end)}` : "Nothing Left to Plan"),
+        next.end ? h("p", null, `That's ${plural(next.count, "semester")} with classes${nowEnd && next.end !== nowEnd ? `, ${next.end > nowEnd ? "later" : "sooner"} than your current plan, which ends in ${D.termName(nowEnd)}` : ""}.`) : null,
+        late ? h("p", { class: "bad" }, goal
+          ? `That's after ${D.termName(draft.by)}. To finish by then, try ${paceName(goal).toLowerCase()}, which ends in ${D.termName(tryPace(goal).end)}.`
+          : `Even full time with summer classes, the planner can't fit everything by ${D.termName(draft.by)}. Ask your advisor about heavier semesters or other options.`) : null,
+        draft.by && next.end && !late ? h("p", null, `That's in time for your goal of ${D.termName(draft.by)}.`) : null),
+      h("div", { class: "pace-table" },
+        h("table", null,
+          h("caption", null, "How Long at Each Pace"),
+          h("thead", null, h("tr", null, h("th", { scope: "col" }, "Each Semester"), h("th", { scope: "col" }, "No Summers"), h("th", { scope: "col" }, "Up to 2 in Summer"))),
+          h("tbody", null, PACES.map(([n, name]) => h("tr", null, h("th", { scope: "row" }, name), cell(n, 0), cell(n, 2)))))),
+      changed ? [
+        h("p", { class: "soft" }, "Updating rebuilds your plan, so classes you moved by hand go back to the planner's suggestion."),
+        h("div", { class: "btns" },
+          h("button", { class: "btn main", onclick: () => {
+            const pace = cleanPace(draft);
+            const plan = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK, pace });
+            try {
+              localStorage.setItem(KEYS.pace, JSON.stringify(pace));
+              localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: Object.keys(plan.away).sort().join() }));
+            } catch { say("Your browser isn't saving changes."); return; }
+            history.replaceState(null, "", "#plan");
+            location.reload();
+          } }, "Update My Plan"),
+          h("button", { class: "btn", onclick: () => { paceDraft = null; render("pace-classes"); } }, "Cancel"))] : null);
+  }
+
+
   // ---------- Semester plan ----------
   function viewPlan() {
     const total = live().reduce((n, s) => n + slotHours(s), 0);
     const count = new Set(live().map((s) => state.slots[s.id].term)).size;
     return [
-      hero("Semester Plan", `${total} hours over ${plural(count, "semester")}. Move a class and the planner checks its prereqs.`, [
+      hero("Semester Plan", `${total} hours over ${plural(count, "semester")}${PACE.classes || PACE.summer ? `, ${paceName(PACE).toLowerCase()}` : ""}. Move a class and the planner checks its prereqs.`, [
+        h("a", { class: "btn", href: "#pace", onclick: (e) => { e.preventDefault(); document.getElementById("pace")?.scrollIntoView({ block: "start" }); document.querySelector("#pace h2")?.focus({ preventScroll: true }); } }, "Change My Pace"),
         PLAN.byAudit ? null : h("a", { class: "btn", href: "#audit", onclick: () => { ui.toSpec = true; } }, `Specialization: ${PLAN.spec?.name ?? "Not Decided"}`),
         h("button", { class: "btn", onclick: () => {
           if (!confirm("Go back to the suggested plan and schedule? Your changes will be lost.")) return;
@@ -1074,7 +1189,8 @@
               hours > 18 ? h("p", { class: "alert" }, "That's a heavy semester. Consider moving a class.") : null,
               here.length ? here.map((s) => slotCard(s, t.code)) : h("p", { class: "empty" }, /Summer/.test(t.name) ? "Nothing planned. Move a class here to lighten another semester." : "Nothing planned.")));
         })),
-        h("p", { class: "fine" }, "OSU hasn't posted every future semester, so later classes may change.")),
+        h("p", { class: "fine" }, "OSU hasn't posted every future semester, so later classes may change."),
+        paceCard()),
     ];
   }
 
@@ -1255,7 +1371,7 @@
   function replan(audit, marks, track, before, slots, picks) {
     const was = D.specCodes(D.specOf(window.REQUIREMENTS, audit, before));
     const next = D.specCodes(D.specOf(window.REQUIREMENTS, audit, track));
-    return D.build(window.REQUIREMENTS, DATA, audit, marks, { track, keep: { slots, picks, drop: new Set([...was].filter((c) => !next.has(c))) } });
+    return D.build(window.REQUIREMENTS, DATA, audit, marks, { track, pace: PACE, keep: { slots, picks, drop: new Set([...was].filter((c) => !next.has(c))) } });
   }
   function specCard() {
     const plan = wish === TRACK ? PLAN : replan(AUDIT, marked, wish, TRACK, state.slots, state.picks);
@@ -1315,6 +1431,7 @@
         localStorage.setItem(KEYS.state, JSON.stringify({ slots: next.plan, picks: next.picks, away: Object.keys(next.away).sort().join() }));
       }
       for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
+      if (result.backup?.pace) localStorage.setItem(KEYS.pace, JSON.stringify(cleanPace(result.backup.pace)));
     } catch { problem = "Your browser won't let this page save. Check that you aren't in a private window."; found = null; render(); return; }
     history.replaceState(null, "", "#left");
     location.reload();
@@ -1322,7 +1439,7 @@
 
   function saveBackup() {
     const { suggested, tip, ...audit } = AUDIT;
-    const copy = { kind: "degree-planner-backup", saved: new Date().toISOString(), audit: { ...audit, courses: COURSES.map(({ hint, ...c }) => ({ ...c, fills: hint })) }, grades: GRADES ? { repeated: GRADES.repeated ?? [], cgpa: GRADES.cgpa } : null, state, marked, gpa, track: TRACK };
+    const copy = { kind: "degree-planner-backup", saved: new Date().toISOString(), audit: { ...audit, courses: COURSES.map(({ hint, ...c }) => ({ ...c, fills: hint })) }, grades: GRADES ? { repeated: GRADES.repeated ?? [], cgpa: GRADES.cgpa } : null, state, marked, gpa, track: TRACK, pace: PACE };
     const link = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(copy)], { type: "application/json" })), download: "my-degree-plan.json" });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
@@ -1348,7 +1465,7 @@
 
   function review() {
     const { audit, facts, backup } = found;
-    const plan = D.build(window.REQUIREMENTS, DATA, audit, backup?.marked ?? [], { track: wishNew });
+    const plan = D.build(window.REQUIREMENTS, DATA, audit, backup?.marked ?? [], { track: wishNew, pace: backup ? cleanPace(backup.pace) : PACE });
     const part = (status) => { const list = audit.courses.filter((c) => (c.status === "done") === (status === "done")); return { courses: list.length, hours: list.reduce((n, c) => n + c.hours, 0) }; };
     const done = part("done");
     const now = part("now");
