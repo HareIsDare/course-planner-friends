@@ -1,0 +1,66 @@
+name: Refresh data
+
+# Gets new classes, seats, past grades and teacher pages once a day.
+# OSU rebuilds its seat lists around 6:50 AM in Ohio, so this runs after that.
+# GitHub is busiest at the top of the hour, so it starts at 37 past.
+on:
+  schedule:
+    - cron: "37 12 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Accept the new data even if many classes or seats are gone"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # Data that looks wrong is never saved. The step still fails, so the run shows up red.
+      - name: Get and check new data
+        id: refresh
+        env:
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: node scripts/refresh-data.mjs $FORCE
+
+      # One part can fail while the rest is good, so the good part is saved either way.
+      # "changed" stays empty when nothing is new or the script stopped partway.
+      - name: Save it if anything changed
+        if: ${{ !cancelled() && steps.refresh.outputs.changed != '' }}
+        env:
+          CHANGED: ${{ steps.refresh.outputs.changed }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data index.html
+          git diff --cached --stat
+          git commit -m "Refresh $CHANGED"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      # GitHub Pages rebuilds after the push. This makes sure visitors really get the new data.
+      - name: Check the live site
+        if: ${{ !cancelled() && steps.refresh.outputs.changed != '' && github.ref_name == 'main' }}
+        run: |
+          site="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          want=$(sha256sum < data/classes.js)
+          for i in $(seq 1 30); do
+            sleep 20
+            if [ "$(curl -sfL "$site/data/classes.js?check=$GITHUB_RUN_ID-$i" | sha256sum)" = "$want" ]; then
+              echo "$site has the new data."
+              exit 0
+            fi
+          done
+          echo "::error::$site still has the old data 10 minutes after the push"
+          exit 1

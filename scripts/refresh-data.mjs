@@ -15,7 +15,7 @@
 // and the script exits with an error so the run shows up as failed.
 
 import { createHash, X509Certificate } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
 import { dirname, join } from "node:path";
@@ -31,7 +31,11 @@ const SOURCES = {
 const AGENT = "course-planner-data-refresh/1.0";
 
 // The smallest a new semester can be before the planner switches to it. OSU posts semesters in pieces.
-const FLOOR = { courses: 150, sections: 500, majorCourses: 100, seatShare: 0.5 };
+// These are about half of what 2026 had: 234 courses in Summer, 726 in Autumn.
+const FLOOR = {
+  summer: { courses: 100, sections: 250, majorCourses: 40, seatShare: 0.5 },
+  regular: { courses: 350, sections: 1500, majorCourses: 250, seatShare: 0.5 },
+};
 // The most one day can take away from a semester the planner already has.
 const DROP = { courses: 0.1, sections: 0.15, seatShare: 0.15, taken: 0.3 };
 const STALE_SEATS_DAYS = 14;
@@ -329,7 +333,8 @@ const groups = (t) => {
 // A new semester only has to be big enough. One the planner already has can't lose much in a day.
 export function tooSmall(t) {
   const m = measure(t);
-  return Object.keys(FLOOR).filter((k) => m[k] < FLOOR[k]).map((k) => `${k} is ${Math.round(m[k] * 100) / 100}, under ${FLOOR[k]}`);
+  const floor = /Summer/.test(t.name) ? FLOOR.summer : FLOOR.regular;
+  return Object.keys(floor).filter((k) => m[k] < floor[k]).map((k) => `${k} is ${Math.round(m[k] * 100) / 100}, under ${floor[k]}`);
 }
 export function suspicious(old, t) {
   const a = measure(old);
@@ -639,6 +644,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (only && !only.every((t) => /^1\d\d[248]$/.test(t))) throw new Error("--term needs a code like 1272");
   const { changed, problems } = await refresh({ root: join(dirname(fileURLToPath(import.meta.url)), ".."), only, force: args.includes("--force") });
   console.log(changed ? `Updated: ${changed.join(", ")}` : "Nothing changed.");
+  if (changed && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${changed.join(", ")}\n`);
   for (const p of problems) console.log(process.env.GITHUB_ACTIONS ? `::error::${p}` : `PROBLEM: ${p}`);
   if (problems.length) process.exitCode = 1;
 }

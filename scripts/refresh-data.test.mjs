@@ -18,12 +18,12 @@ const REQ = {
 
 // What the pretend OSU answers. Each test bends one part of it.
 let osu;
-const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 60, 1272: 60 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class" });
+const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class" });
 let server;
 let src;
 let root;
 
-const classId = (subject, n, s) => String(10000 + SUBJECTS.indexOf(subject) * 1000 + n * 4 + s);
+const classId = (subject, n, s) => String(10000 + SUBJECTS.indexOf(subject) * 5000 + n * 4 + s);
 function rows(subject, count, term) {
   return Array.from({ length: count }, (_, n) => ({
     course: { subject, catalogNumber: String(2000 + n), title: `${osu.title} ${n}`, minUnits: 3, maxUnits: 3, description: "About it.\nPrereq: Math 1151." },
@@ -37,7 +37,7 @@ function answer(url) {
   const { pathname: path, searchParams: q } = new URL(url, "http://x");
   if (path.startsWith("/finder/")) {
     if (osu.finderDown) return [503, "down"];
-    const people = SUBJECTS.flatMap((s) => Array.from({ length: 60 }, (_, n) => [s, n]));
+    const people = SUBJECTS.flatMap((s) => Array.from({ length: 100 }, (_, n) => [s, n]));
     if (path === "/finder/grades.json") return [200, { firstTerm: "1182", lastTerm: "1264", instructors: Object.fromEntries(people.map(([s, n]) => [`pat teacher${s.toLowerCase()}${n}`, 1])) }];
     if (path === "/finder/ratings.json") return [200, { professors: [...people.map(([s, n], i) => ({ legacyId: i + 1, firstName: "Pat", lastName: `Teacher${s}${n}`, department: s })), ...Array.from({ length: 1000 }, (_, i) => ({ legacyId: 5000 + i, firstName: "No", lastName: `Body${i}` }))] }];
     if (path === "/finder/ratings-courses.json") return [200, { professors: Object.fromEntries(people.map(([s, n], i) => [i + 1, { [`${s}${2000 + n}`]: 3 }])) }];
@@ -51,14 +51,14 @@ function answer(url) {
     const [, , subject, file] = path.split("/");
     const term = file.slice(0, 4);
     if (osu.noSeats) return [404, "none"];
-    const lines = rows(subject, subject === "ART" ? 120 : 60, term).flatMap((r) => [...r.sections.map((s) => (osu.newLayout
+    const lines = rows(subject, subject === "ART" ? 300 : 100, term).flatMap((r) => [...r.sections.map((s) => (osu.newLayout
       ? `${subject} ${r.course.catalogNumber} ${s.classNumber} L M 0900A HA0001 ${osu.taken} of 40`
       : `     ${subject} ${r.course.catalogNumber}            ${s.classNumber} L                 M         0900A       HA0001      ${osu.taken}/40       P.T`)), ""]);
     return [200, `${subject}         ${term} (Some 2027)         updated: ${osu.seatDate}\n\n   class#    (autoenrolls)    enrld/limit/+wait\n\n${lines.join("\n")}`];
   }
   const count = osu.posted[q.get("term")] ?? 0;
   const subject = q.get("subject")?.toUpperCase();
-  let list = subject ? rows(subject, count, q.get("term")) : rows("ART", count * 2, q.get("term"));
+  let list = subject ? rows(subject, count, q.get("term")) : rows("ART", count * 3, q.get("term"));
   if (q.get("q")) list = list.filter((r) => r.course.catalogNumber === q.get("q"));
   return [200, { data: { totalItems: list.length, totalPages: list.length ? 1 : 0, courses: list } }];
 }
@@ -129,14 +129,14 @@ test("nothing is written when only the date moved", async () => {
 test("keeps old data when OSU is down", async () => { osu.down = true; await keepsOld(/503/); });
 test("keeps old data when OSU sends a web page", async () => { osu.garbage = true; await keepsOld(/isn't JSON/); });
 test("keeps old data when classes come back empty", async () => { osu.posted = {}; await keepsOld(/courses fell from/); });
-test("keeps old data when many classes vanish", async () => { osu.posted[1272] = 45; await keepsOld(/courses fell from/); });
+test("keeps old data when many classes vanish", async () => { osu.posted[1272] = 75; await keepsOld(/courses fell from/); });
 test("keeps old data when the seat lists are gone", async () => { osu.noSeats = true; await keepsOld(/seat counts fell/); });
 test("keeps old data when the seat lists change layout", async () => { osu.newLayout = true; await keepsOld(/new layout/); });
 test("keeps old data when seats reset to zero", async () => { osu.taken = 0; await keepsOld(/seats taken fell/); });
 test("a real drop goes through with force", async () => {
-  osu.posted[1272] = 45;
+  osu.posted[1272] = 75;
   assert.deepEqual((await run(JAN, { force: true })).problems, []);
-  assert.equal(Object.keys((await classes()).terms[1272].courses).length, 45 * 3 + 1);
+  assert.equal(Object.keys((await classes()).terms[1272].courses).length, 75 * 4 + 1);
 });
 test("grades and ratings can fail without holding back seats", async () => {
   const grades = await file("data/grades.js");
@@ -158,7 +158,7 @@ test("rolls to new semesters by itself", async () => {
   assert.deepEqual((await run()).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1272"]);
   // Once both are ready, they replace Spring.
-  osu.posted[1274] = osu.posted[1278] = 60;
+  osu.posted[1274] = osu.posted[1278] = 100;
   assert.deepEqual((await run()).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1274", "1278"]);
   assert.match(await file("data/subjects/MATH.js"), /"1278":/);
@@ -169,7 +169,7 @@ test("rolls to new semesters by itself", async () => {
 });
 test("a semester that hasn't started doesn't vanish because OSU stopped listing it", async () => {
   osu.list.push("1274", "1278");
-  osu.posted[1274] = osu.posted[1278] = 60;
+  osu.posted[1274] = osu.posted[1278] = 100;
   await run();
   osu.list = ["1268", "1272", "1274"];
   assert.match((await run()).problems.join(), /no longer lists Autumn 2027/);
@@ -177,7 +177,7 @@ test("a semester that hasn't started doesn't vanish because OSU stopped listing 
 });
 test("works out the semesters when OSU's list is down", async () => {
   osu.listDown = true;
-  osu.posted[1278] = 60;
+  osu.posted[1278] = 100;
   assert.deepEqual((await run()).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
 });
