@@ -30,7 +30,7 @@ Plain JavaScript, HTML and CSS, about 4,000 lines, with no libraries and no serv
 - **Reading the audit PDF** (`audit.js`): a small PDF reader written for this project. It finds the page objects, unpacks the compressed text with the browser's built-in `DecompressionStream`, maps each font back to real letters, and turns the audit's lines into finished, in-progress and missing requirements.
 - **Reading a schedule screenshot** (`schedule.js`): it doesn't guess at letters like normal OCR. It finds the colored class boxes, draws the real OSU sections in common fonts, and scores how closely each box matches. A box it isn't sure about is left out instead of filled in wrong.
 - **Planning** (`degree.js`): builds the list of what's left, reads prereqs from OSU's own wording (like "1250, 1260 or 1270" versus "2800, Math 2174 or 2415"), spreads classes over semesters in prereq order, and picks one section per class so nothing overlaps, preferring open seats.
-- **Data** (`update-*.ps1`): PowerShell scripts pull classes and seat counts from Ohio State's public pages and past grades from Finder, and save them as plain files the page loads.
+- **Data** (`scripts/refresh-data.mjs`): a script pulls classes and seat counts from Ohio State's public pages and past grades from Finder, and saves them as plain files the page loads. GitHub runs it every day.
 - **Privacy by design:** a strict Content Security Policy blocks every outside request, so the page can't send your audit anywhere even by mistake. Your plan lives only in your browser's local storage.
 
 ## Add your major
@@ -44,9 +44,18 @@ The planner is built mainly for computer science, math, physics and engineering 
 5. Try it with your own audit on your own computer. Never commit an audit PDF or anything copied from one.
 6. Open a pull request that says which major you added and what you checked.
 
-## Update the classes and seats
+## How the data stays fresh
 
-On Windows, double-click `Update classes.cmd`. It gets the latest classes from Ohio State's public pages and past grades and teacher matches from Finder.
+A [GitHub Action](.github/workflows/refresh-data.yml) runs every morning, after Ohio State rebuilds its seat lists. It needs no server, keys or passwords.
+
+1. It finds the semesters Ohio State has posted. When a new one has enough classes, the planner moves to it. When one starts, the planner moves on to the next.
+2. It gets classes, seats, past grades and teacher pages, one request at a time.
+3. It checks the new data. If a source is down, or too many classes or seats are suddenly gone, the old data stays and the run shows as failed.
+4. It saves the new files only if something changed, then checks that the live site has them.
+
+To run it by hand, open the [Actions tab](https://github.com/HareIsDare/course-planner-friends/actions/workflows/refresh-data.yml) and click **Run workflow**. Check **Accept the new data** only if a big drop is real.
+
+On your own computer, run `node scripts/refresh-data.mjs`, or double-click `Update classes.cmd` on Windows if you don't have Node. Run `node --test scripts/` to test the refresh without the internet.
 
 ## Report a problem
 
