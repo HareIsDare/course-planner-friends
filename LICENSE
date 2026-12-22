@@ -19,14 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-What this license does not cover:
-
-- The photos in img/. They were taken by this project's owner, and all rights
-  are kept. Please don't reuse them without asking.
-- The past grades in data/grades.js. They come from Finder by Enes Yilmaz,
-  under its own MIT license (see LICENSE-Finder.txt).
-- The fonts in fonts/. They are under the SIL Open Font License (see the
-  license files in that folder).

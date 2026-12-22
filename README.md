@@ -65,4 +65,8 @@ This project isn't run or approved by any of these sites.
 
 ## License
 
-The code is open source under the [MIT License](LICENSE). The photos in `img/` aren't covered and keep all rights. The past grades and fonts are under their own licenses, listed above.
+The code is open source under the [MIT License](LICENSE). It doesn't cover:
+
+- The photos in `img/`, which keep all rights. Please ask before reusing them.
+- The past grades in `data/grades.js`, which are under Finder's own MIT license ([copy](LICENSE-Finder.txt)).
+- The fonts in `fonts/`, which are under the SIL Open Font License.
