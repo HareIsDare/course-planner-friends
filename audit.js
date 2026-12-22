@@ -369,7 +369,7 @@ window.AUDIT_READER = (() => {
     const cse = /BSCSE|CSENG-\s?BS/.test(text);
     const program = cse ? "BS Computer Science and Engineering" : programOf(rows);
     if (!cse && !MAJORS.test(program)) {
-      throw new AuditError(program ? `This planner covers computer science, math, physics and engineering majors. This audit is for ${program}, so it can't be used here yet.` : "The major on this audit couldn't be read. Try saving it again from OSU's degree audit page.");
+      throw new AuditError(program ? `This planner covers computer science, math, physics and engineering majors. This audit is for ${program}, so it can't be used here yet. The planner is open source, so anyone can add a major. See "Add Your Major" at github.com/HareIsDare/course-planner-friends.` : "The major on this audit couldn't be read. Try saving it again from OSU's degree audit page.");
     }
     const fillers = cse ? FILLS : GE_OTHER;
     // The General Education rules from Autumn 2022 on have a Launch Seminar, Themes and a Reflection, whatever the heading says.

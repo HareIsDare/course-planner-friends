@@ -33,6 +33,17 @@ Plain JavaScript, HTML and CSS, about 4,000 lines, with no libraries and no serv
 - **Data** (`update-*.ps1`): PowerShell scripts pull classes and seat counts from Ohio State's public pages and past grades from Finder, and save them as plain files the page loads.
 - **Privacy by design:** a strict Content Security Policy blocks every outside request, so the page can't send your audit anywhere even by mistake. Your plan lives only in your browser's local storage.
 
+## Add your major
+
+The planner is built mainly for computer science, math, physics and engineering majors. Other majors may not work yet, but the code is open source, so you can add yours:
+
+1. Fork this repository.
+2. In `audit.js`, add a word from your major's name to `MAJORS`, so audits for it are accepted.
+3. In `data/requirements.js`, add your major's subjects to `majorSubjects`, so their classes load. If your audit leaves elective lists unnamed, add them under `published`. The Math and Physics entries are good examples.
+4. Double-click `Update classes.cmd` to download the classes for those subjects.
+5. Try it with your own audit on your own computer. Never commit an audit PDF or anything copied from one.
+6. Open a pull request that says which major you added and what you checked.
+
 ## Update the classes and seats
 
 On Windows, double-click `Update classes.cmd`. It gets the latest classes from Ohio State's public pages and past grades and teacher matches from Finder.
@@ -51,3 +62,7 @@ Open an issue and say what you expected and what you saw. **Don't post your audi
 - Photos in `img/`: taken by this project's owner. Please don't reuse them without asking.
 
 This project isn't run or approved by any of these sites.
+
+## License
+
+The code is open source under the [MIT License](LICENSE). The photos in `img/` aren't covered and keep all rights. The past grades and fonts are under their own licenses, listed above.
