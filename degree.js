@@ -48,7 +48,8 @@ window.DEGREE = (() => {
   function loadSubjects() {
     loading ??= Promise.all(window.REQUIREMENTS.majorSubjects.map((s) => new Promise((next) => {
       const el = document.createElement("script");
-      el.src = `data/subjects/${s}.js`;
+      // The stamp changes with the data, so the browser never pairs new classes with an old list.
+      el.src = `data/subjects/${s}.js?v=${encodeURIComponent(window.CLASSES.stamp ?? window.CLASSES.fetched)}`;
       el.onload = el.onerror = next;
       document.head.append(el);
     }))).then(() => {
