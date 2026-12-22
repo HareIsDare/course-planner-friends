@@ -1,0 +1,209 @@
+// Checks the data refresh against a pretend OSU, so it runs offline: node --test scripts/
+import assert from "node:assert/strict";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { currentTerm, nextTerms, parseSeats, readData, refresh } from "./refresh-data.mjs";
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SUBJECTS = ["CSE", "MATH", "STAT", "ART"];
+const REQ = {
+  fetchSubjects: ["CSE"], majorSubjects: ["CSE", "MATH", "STAT"],
+  requirements: [{ options: ["CSE 2000", "MATH 2001"] }],
+  themes: ["GEN Theme: Sustainability"], foundations: [{ id: "ge-arts", category: "GEN Foundation: Arts" }],
+};
+
+// What the pretend OSU answers. Each test bends one part of it.
+let osu;
+const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 60, 1272: 60 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class" });
+let server;
+let src;
+let root;
+
+const classId = (subject, n, s) => String(10000 + SUBJECTS.indexOf(subject) * 1000 + n * 4 + s);
+function rows(subject, count, term) {
+  return Array.from({ length: count }, (_, n) => ({
+    course: { subject, catalogNumber: String(2000 + n), title: `${osu.title} ${n}`, minUnits: 3, maxUnits: 3, description: "About it.\nPrereq: Math 1151." },
+    sections: Array.from({ length: 4 }, (_, s) => ({
+      classNumber: classId(subject, n, s), component: "Lecture", instructionMode: "In Person", sessionDescription: "Regular Academic Term", term,
+      meetings: [{ monday: true, startTime: "9:00 am", endTime: "9:55 am", buildingDescription: "Hall 1", startDate: "2027-01-11", endDate: "2027-04-26", instructors: [{ displayName: `Pat Teacher${subject}${n}` }] }],
+    })),
+  }));
+}
+function answer(url) {
+  const { pathname: path, searchParams: q } = new URL(url, "http://x");
+  if (path.startsWith("/finder/")) {
+    if (osu.finderDown) return [503, "down"];
+    const people = SUBJECTS.flatMap((s) => Array.from({ length: 60 }, (_, n) => [s, n]));
+    if (path === "/finder/grades.json") return [200, { firstTerm: "1182", lastTerm: "1264", instructors: Object.fromEntries(people.map(([s, n]) => [`pat teacher${s.toLowerCase()}${n}`, 1])) }];
+    if (path === "/finder/ratings.json") return [200, { professors: [...people.map(([s, n], i) => ({ legacyId: i + 1, firstName: "Pat", lastName: `Teacher${s}${n}`, department: s })), ...Array.from({ length: 1000 }, (_, i) => ({ legacyId: 5000 + i, firstName: "No", lastName: `Body${i}` }))] }];
+    if (path === "/finder/ratings-courses.json") return [200, { professors: Object.fromEntries(people.map(([s, n], i) => [i + 1, { [`${s}${2000 + n}`]: 3 }])) }];
+    const s = /grades\/(\w+)\.json/.exec(path)[1];
+    return [200, { instructors: Object.fromEntries(people.filter(([x]) => x === s).map(([, n]) => [`pat teacher${s.toLowerCase()}${n}`, { [`${s} ${2000 + n}`]: { counts: [9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0], sections: 1, coTaught: 0 } }])) }];
+  }
+  if (osu.down) return [503, "down"];
+  if (osu.garbage) return [200, "<html>Scheduled maintenance</html>"];
+  if (path.endsWith("/searchableTermsV2")) return osu.listDown ? [503, "down"] : [200, { data: { data: osu.list.map((strm) => ({ strm })) } }];
+  if (path.startsWith("/seats/")) {
+    const [, , subject, file] = path.split("/");
+    const term = file.slice(0, 4);
+    if (osu.noSeats) return [404, "none"];
+    const lines = rows(subject, subject === "ART" ? 120 : 60, term).flatMap((r) => [...r.sections.map((s) => (osu.newLayout
+      ? `${subject} ${r.course.catalogNumber} ${s.classNumber} L M 0900A HA0001 ${osu.taken} of 40`
+      : `     ${subject} ${r.course.catalogNumber}            ${s.classNumber} L                 M         0900A       HA0001      ${osu.taken}/40       P.T`)), ""]);
+    return [200, `${subject}         ${term} (Some 2027)         updated: ${osu.seatDate}\n\n   class#    (autoenrolls)    enrld/limit/+wait\n\n${lines.join("\n")}`];
+  }
+  const count = osu.posted[q.get("term")] ?? 0;
+  const subject = q.get("subject")?.toUpperCase();
+  let list = subject ? rows(subject, count, q.get("term")) : rows("ART", count * 2, q.get("term"));
+  if (q.get("q")) list = list.filter((r) => r.course.catalogNumber === q.get("q"));
+  return [200, { data: { totalItems: list.length, totalPages: list.length ? 1 : 0, courses: list } }];
+}
+
+before(async () => {
+  server = http.createServer((req, res) => {
+    const [status, body] = answer(req.url);
+    res.writeHead(status).end(typeof body === "string" ? body : JSON.stringify(body));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  src = { classes: `${base}/classes`, seats: `${base}/seats`, finder: `${base}/finder`, http: { pause: 0, wait: 1, tries: 2 } };
+});
+after(() => server.close());
+
+const JAN = new Date("2027-01-15T12:00:00Z");
+const run = (now = JAN, more = {}) => refresh({ root, src, now, log: () => {}, ...more });
+const file = (name) => readFile(join(root, name), "utf8");
+const classes = async () => readData(await file("data/classes.js"), "window.CLASSES = ");
+async function everything() {
+  const out = {};
+  for (const f of ["index.html", ...(await readdir(join(root, "data"), { recursive: true })).filter((f) => f.endsWith(".js")).map((f) => join("data", f))]) out[f] = await file(f);
+  return out;
+}
+
+// Every test starts with a planner that already has good Spring 2027 data.
+beforeEach(async () => {
+  osu = healthy();
+  root = await mkdtemp(join(tmpdir(), "planner-"));
+  await mkdir(join(root, "data/subjects"), { recursive: true });
+  await cp(join(REPO, "index.html"), join(root, "index.html"));
+  await writeFile(join(root, "data/requirements.js"), `window.REQUIREMENTS = ${JSON.stringify(REQ)};\n`);
+  await writeFile(join(root, "data/classes.js"), 'window.CLASSES = {"fetched":"2026-12-16T00:18:27","terms":{}};\n');
+  await writeFile(join(root, "data/grades.js"), 'window.PAST_GRADES = {"from":"","to":"","courses":{}};\n');
+  await writeFile(join(root, "data/ratings.js"), "window.RATINGS = {};\n");
+  const first = await run();
+  assert.deepEqual(first.problems, []);
+  assert.deepEqual(first.changed, ["classes and seats", "grades", "ratings"]);
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+async function keepsOld(what) {
+  const old = await everything();
+  const { changed, problems } = await run();
+  assert.equal(changed, false);
+  assert.ok(problems.length > 0, "the run should fail visibly");
+  assert.match(problems.join("\n"), what);
+  assert.deepEqual(await everything(), old);
+}
+
+test("good data is saved, and the page asks for the new files", async () => {
+  const data = await classes();
+  assert.deepEqual(Object.keys(data.terms), ["1272"]);
+  assert.deepEqual(data.terms[1272].courses["CSE 2000"].sections[0].seats, [10, 40, 0]);
+  assert.equal(data.terms[1272].courses["CSE 2000"].prereq, "Prereq: Math 1151.");
+  const page = await file("index.html");
+  osu.taken = 12;
+  assert.deepEqual((await run()).changed, ["classes and seats"]);
+  assert.notEqual(await file("index.html"), page);
+  assert.match(await file("index.html"), /data\/classes\.js\?v=[0-9a-f]{10}"/);
+});
+test("nothing is written when only the date moved", async () => {
+  const old = await everything();
+  osu.seatDate = "15-Jan-2027";
+  assert.deepEqual(await run(), { changed: false, problems: [] });
+  assert.deepEqual(await everything(), old);
+});
+test("keeps old data when OSU is down", async () => { osu.down = true; await keepsOld(/503/); });
+test("keeps old data when OSU sends a web page", async () => { osu.garbage = true; await keepsOld(/isn't JSON/); });
+test("keeps old data when classes come back empty", async () => { osu.posted = {}; await keepsOld(/courses fell from/); });
+test("keeps old data when many classes vanish", async () => { osu.posted[1272] = 45; await keepsOld(/courses fell from/); });
+test("keeps old data when the seat lists are gone", async () => { osu.noSeats = true; await keepsOld(/seat counts fell/); });
+test("keeps old data when the seat lists change layout", async () => { osu.newLayout = true; await keepsOld(/new layout/); });
+test("keeps old data when seats reset to zero", async () => { osu.taken = 0; await keepsOld(/seats taken fell/); });
+test("a real drop goes through with force", async () => {
+  osu.posted[1272] = 45;
+  assert.deepEqual((await run(JAN, { force: true })).problems, []);
+  assert.equal(Object.keys((await classes()).terms[1272].courses).length, 45 * 3 + 1);
+});
+test("grades and ratings can fail without holding back seats", async () => {
+  const grades = await file("data/grades.js");
+  osu.finderDown = true;
+  osu.taken = 15;
+  const { changed, problems } = await run();
+  assert.deepEqual(changed, ["classes and seats"]);
+  assert.equal(problems.length, 2);
+  assert.equal(await file("data/grades.js"), grades);
+});
+test("an old seat list is reported", async () => {
+  assert.match((await run(new Date("2027-02-20T12:00:00Z"))).problems.join(), /last updated 14-Jan-2027/);
+});
+
+test("rolls to new semesters by itself", async () => {
+  // Summer shows up with only a few classes, so the planner stays on Spring.
+  osu.list.push("1274", "1278");
+  osu.posted[1274] = 10;
+  assert.deepEqual((await run()).problems, []);
+  assert.deepEqual(Object.keys((await classes()).terms), ["1272"]);
+  // Once both are ready, they replace Spring.
+  osu.posted[1274] = osu.posted[1278] = 60;
+  assert.deepEqual((await run()).problems, []);
+  assert.deepEqual(Object.keys((await classes()).terms), ["1274", "1278"]);
+  assert.match(await file("data/subjects/MATH.js"), /"1278":/);
+  // In May, Summer is under way and Autumn is next.
+  osu.seatDate = "02-May-2027";
+  assert.deepEqual((await run(new Date("2027-05-03T12:00:00Z"))).problems, []);
+  assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
+});
+test("a semester that hasn't started doesn't vanish because OSU stopped listing it", async () => {
+  osu.list.push("1274", "1278");
+  osu.posted[1274] = osu.posted[1278] = 60;
+  await run();
+  osu.list = ["1268", "1272", "1274"];
+  assert.match((await run()).problems.join(), /no longer lists Autumn 2027/);
+  assert.deepEqual(Object.keys((await classes()).terms), ["1274", "1278"]);
+});
+test("works out the semesters when OSU's list is down", async () => {
+  osu.listDown = true;
+  osu.posted[1278] = 60;
+  assert.deepEqual((await run()).problems, []);
+  assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
+});
+test("says so when the newest data is for a semester that's over", async () => {
+  osu.seatDate = "01-Sep-2027";
+  assert.match((await run(new Date("2027-09-05T12:00:00Z"))).problems.join(), /Spring 2027, which is over/);
+});
+
+test("semester codes", () => {
+  assert.equal(currentTerm(new Date("2027-01-01T03:00:00Z")), "1268"); // still December in Ohio
+  assert.equal(currentTerm(new Date("2028-05-01T12:00:00Z")), "1284");
+  assert.deepEqual(nextTerms("1268", 4), ["1272", "1274", "1278", "1282"]);
+  assert.deepEqual(nextTerms("1298", 1), ["1302"]);
+});
+test("reads a seat list", () => {
+  const { seats, updated } = parseSeats(`CSE         1272 (Spring 2027)         updated: 21-Dec-2026
+
+                       class#    (autoenrolls)                                enrld/limit/+wait
+
+     CSE 1222             6799 L                  T R     1130A       EA0160     158/160 +1   J.W
+     CSE 1222             6800 B  ( 6799)        M        1020A       CL0112      80/80  +1   J.W
+
+     CSE 1223            11902 L                   W F    1130A       BE0120      52/80       S.A
+     CSE 1223            11904 B                  T       1240P       CL0112       0/0
+`, "CSE", "1272");
+  assert.equal(updated, "21-Dec-2026");
+  assert.deepEqual(seats.get("6800"), { taken: 80, limit: 80, wait: 1, auto: ["6799"] });
+  assert.deepEqual(seats.get("11904"), { taken: 0, limit: 0, wait: 0, auto: ["11902"] });
+});
