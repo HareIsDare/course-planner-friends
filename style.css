@@ -77,7 +77,7 @@ h1 svg { width: 34px; height: 34px; }
 .hero.tall h2 { font-size: 72px; }
 .hero p { font-size: 17.5px; font-weight: 600; margin-top: 10px; max-width: 470px; }
 .hero .btns { margin-top: 16px; }
-.hero .btn { border-color: #fff; background: #fff; color: var(--k-deep); }
+.hero .btn, .hero select { border-color: #fff; background: #fff; color: var(--k-deep); }
 /* The photo fades into the banner color, so the words always sit on a solid color. */
 .photo { position: absolute; right: 0; top: 0; width: min(64%, 1000px); height: 100%; object-fit: cover; display: block;
   -webkit-mask-image: linear-gradient(to right, transparent 18%, #000 62%); mask-image: linear-gradient(to right, transparent 18%, #000 62%); }
