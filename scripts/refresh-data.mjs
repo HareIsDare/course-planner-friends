@@ -656,13 +656,19 @@ export async function refresh({ root, src = SOURCES, now = new Date(), only = nu
   return { changed: changed.length ? changed : false, problems };
 }
 
+// The workflow puts this after "Data: refresh " in the commit message, like "classes, seats and grades".
+export function inWords(changed) {
+  const parts = changed.flatMap((x) => x.split(" and "));
+  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const only = args.includes("--term") ? args[args.indexOf("--term") + 1].split(",") : null;
   if (only && !only.every((t) => /^1\d\d[248]$/.test(t))) throw new Error("--term needs a code like 1272");
   const { changed, problems } = await refresh({ root: join(dirname(fileURLToPath(import.meta.url)), ".."), only, force: args.includes("--force") });
-  console.log(changed ? `Updated: ${changed.join(", ")}` : "Nothing changed.");
-  if (changed && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${changed.join(", ")}\n`);
+  console.log(changed ? `Updated: ${inWords(changed)}` : "Nothing changed.");
+  if (changed && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${inWords(changed)}\n`);
   for (const p of problems) console.log(process.env.GITHUB_ACTIONS ? `::error::${p}` : `PROBLEM: ${p}`);
   if (problems.length) process.exitCode = 1;
 }

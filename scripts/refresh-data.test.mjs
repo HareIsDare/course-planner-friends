@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { currentTerm, nextTerms, parseSeats, readData, refresh } from "./refresh-data.mjs";
+import { currentTerm, inWords, nextTerms, parseSeats, readData, refresh } from "./refresh-data.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUBJECTS = ["CSE", "MATH", "STAT", "ART"];
@@ -249,6 +249,12 @@ test("the planner still makes a plan when a class is unfinished", async () => {
   for (const [what, change] of Object.entries(spoiled)) assert.deepEqual([...plan(change)], [...usual], `missing ${what}`);
 });
 
+test("names only what changed in the commit message", async () => {
+  assert.equal(inWords(["classes and seats", "grades", "ratings"]), "classes, seats, grades and ratings");
+  assert.equal(inWords(["classes and seats"]), "classes and seats");
+  assert.equal(inWords(["grades"]), "grades");
+  assert.match(await readFile(join(REPO, ".github/workflows/refresh-data.yml"), "utf8"), /git commit -m "Data: refresh \$CHANGED"/);
+});
 test("semester codes", () => {
   assert.equal(currentTerm(new Date("2027-01-01T03:00:00Z")), "1268"); // still December in Ohio
   assert.equal(currentTerm(new Date("2028-05-01T12:00:00Z")), "1284");
