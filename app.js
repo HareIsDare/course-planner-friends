@@ -608,13 +608,17 @@
     const only = onlyOnline();
     const tops = only ? onlineWays(c) : topsOf(c);
     const order = (a, b) => isOpen(b) - isOpen(a) || (minutes(realMeetings(a)[0]?.start) ?? 0) - (minutes(realMeetings(b)[0]?.start) ?? 0);
-    const shown = tops.sort(order).filter((s) => !ui.seatsOnly || isOpen(s));
+    // A lecture has a seat only if each part that goes with it does too.
+    const parts = (s) => kidsOf(c, s).filter((k) => !only || isOnline(k));
+    const hasSeat = (s) => isOpen(s) && parts(s).every((k) => parts(s).some((x) => x.type === k.type && isOpen(x)));
+    const shown = tops.sort(order).filter((s) => !ui.seatsOnly || hasSeat(s));
     const loose = tops.some((s) => s.type === "Laboratory") && tops.some((s) => s.type === "Lecture");
     return h("div", null,
       loose ? h("p", { class: "note" }, "In-person lectures for this class may also need a lab from this list. OSU doesn't say which go together here, so check when you enroll.") : null,
       shown.length > 1 ? h("p", { class: "pick-one" }, loose || shown.some((s) => kidsOf(c, s).length) ? null : h("b", null, "Pick One. "), "Each box is a separate section with its own teacher and room, so two can meet at the same time.") : null,
+      shown.length || !ui.seatsOnly ? null : h("p", { class: "empty" }, "No sections with open seats right now."),
       h("div", { class: "secs" }, shown.map((s) => {
-        const kids = kidsOf(c, s).filter((k) => !only || isOnline(k)).sort((a, b) => a.type.localeCompare(b.type) || order(a, b));
+        const kids = parts(s).filter((k) => !ui.seatsOnly || isOpen(k)).sort((a, b) => a.type.localeCompare(b.type) || order(a, b));
         return [sectionRow(key, c, s, reqId, false, new Set(kids.map((k) => k.type)).size), kids.map((k) => sectionRow(key, c, k, reqId, true, false))];
       })));
   }
