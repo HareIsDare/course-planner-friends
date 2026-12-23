@@ -51,6 +51,7 @@ test("times still clash when OSU leaves out the dates", () => {
 
 // A small audit laid out like OSU's: text, where it sits across the page, and its size. Each line is [text, term, grade] or a heading.
 const HEAD = "Mechanical Engineering - MECHENG-BSME - BSME";
+const TOP = "AUDIT REPORT";
 function pdf(pages) {
   const objects = [];
   const draw = (lines) => {
@@ -59,7 +60,8 @@ function pdf(pages) {
     const put = (x, size, text) => { for (const w of text.split(" ")) { out.push(`BT /F1 ${size} Tf 1 0 0 1 ${x} ${y} Tm (${w.replace(/[()]/g, "\\$&")}) Tj ET`); x += w.length * 4 + 3; } };
     for (const l of lines) {
       if (typeof l === "string") put(44, l.startsWith("# ") ? 13 : 9, l.replace("# ", ""));
-      else { put(l[3] ?? 45, 9, l[0]); if (l[1]) put(455, 9, l[1]); if (l[2]) put(523, 9, l[2]); }
+      else if (l.columns) l.columns.forEach((c, i) => put([40, 136, 227, 322][i], 9, c));
+      else { put(45, 9, l[0]); if (l[1]) put(455, 9, l[1]); if (l[2]) put(523, 9, l[2]); }
       y -= 20;
     }
     return out.join("\n");
@@ -73,7 +75,7 @@ function pdf(pages) {
   return `%PDF-1.4\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join("")}trailer\n<< /Root 1 0 R >>\n%%EOF\n`;
 }
 const readAudit = (text) => { const bytes = new TextEncoder().encode(text); return load().AUDIT_READER.read({ name: "audit.pdf", size: bytes.length, arrayBuffer: async () => bytes.buffer }); };
-const FIRST = [HEAD, "# Mechanical Engineering - BSME", ["MATH 1151 Calculus I (5 hours)", "Autumn '25", "B+"], "MECHENG 3260 Mechanical Systems (3 hours) remaining"];
+const FIRST = [TOP, HEAD, "# Mechanical Engineering - BSME", ["MATH 1151 Calculus I (5 hours)", "Autumn '25", "B+"], "MECHENG 3260 Mechanical Systems (3 hours) remaining"];
 const SECOND = ["# General Education Requirements", "Theme: Citizenship for a Diverse World (Courses: (1 remaining))"];
 
 test("an audit with a page missing is turned away, not half read", async () => {
@@ -87,8 +89,8 @@ test("an audit with a page missing is turned away, not half read", async () => {
 });
 
 test("a new student's audit with no classes yet still makes a plan", async () => {
-  const audit = (taken) => pdf([[HEAD, "Courses", "Taken In Progress Remaining Unmatched",
-    `${taken} courses (${taken * 3} hours) 0 courses (0 hours) 34 courses (129 hours) 0 courses (0 hours)`,
+  const audit = (taken) => pdf([[TOP, HEAD, "Courses", { columns: ["Taken", "In Progress", "Remaining", "Unmatched"] },
+    { columns: [`${taken} courses (${taken * 3} hours)`, "0 courses (0 hours)", "34 courses (129 hours)", "0 courses (0 hours)"] },
     "# Mechanical Engineering - BSME", "MECHENG 3260 Mechanical Systems (3 hours) remaining"]]);
   const { audit: found } = await readAudit(audit(0));
   assert.deepEqual([found.courses.length, found.needs.length], [0, 1]);
