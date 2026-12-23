@@ -94,7 +94,6 @@ window.PAST_GRADES = {"from":"Spring 2018","to":"Spring 2026","courses":{
 "CHEM 1250":{"all":[167,149,180,223,214,177,165,135,77,40,145],"who":{"Lisa Nguyen":{"counts":[109,93,79,100,105,76,82,67,31,10,30],"classes":4,"shared":0}}},
 "CHEM 1620":{"all":[298,178,172,168,99,94,73,43,21,10,15],"who":{"Premashis Manna":{"counts":[36,15,22,20,11,12,8,2,4,1,2],"classes":1,"shared":0}}},
 "CHEM 2210":{"all":[383,201,162,185,125,104,58,47,18,23,41],"who":{"Nicole Marie Karn":{"counts":[164,87,61,76,47,44,22,21,3,6,14],"classes":12,"shared":12}}},
-"CHINESE 2231":{"all":[257,123,47,24,13,10,6,6,4,5,9],"who":{}},
 "CHINESE 2232":{"all":[31,5,9,5,1,1,1,0,0,0,0],"who":{"Nancy Helen Tewksbury":{"counts":[31,5,9,5,1,1,1,0,0,0,0],"classes":2,"shared":0}}},
 "CHINESE 4404":{"all":[127,32,11,20,9,2,5,2,0,5,3],"who":{"Patricia A Sieber":{"counts":[127,32,11,20,9,2,5,2,0,5,3],"classes":7,"shared":0}}},
 "CHINESE 4405":{"all":[235,77,21,46,15,6,19,3,2,3,3],"who":{"Jianqi Wang":{"counts":[186,64,13,10,3,1,3,0,0,0,2],"classes":8,"shared":0}}},
