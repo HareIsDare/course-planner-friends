@@ -1107,7 +1107,7 @@
   function finishOf(plan) {
     const reqOf = new Map(plan.left.flatMap((r) => r.slots.map((s) => [s.id, r])));
     const used = Object.entries(plan.plan).filter(([id]) => !reqOf.get(id)?.overlay).map(([, v]) => v.term).filter(Boolean);
-    return { end: used.sort().pop() ?? "", count: new Set(used).size };
+    return { end: used.sort().at(-1) ?? "", count: new Set(used).size };
   }
   function tryPace(pace) {
     const key = JSON.stringify(pace);
