@@ -95,4 +95,6 @@ window.FEEDBACK_SETTINGS = {
     const [first, last] = [stops[0], stops[stops.length - 1]];
     if (e.shiftKey ? document.activeElement === first : document.activeElement === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
   });
+
+  window.FEEDBACK = { formReady };
 })();

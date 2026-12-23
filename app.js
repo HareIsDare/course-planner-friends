@@ -1557,10 +1557,11 @@
           h("p", null, "Save a Backup puts a file on your device with your classes, plan and any grades you kept. Treat it like your audit, and don't post it anywhere.")),
         part("Other Sites", list(
           ["GitHub Pages hosts this site. Like most web hosts, GitHub keeps basic visit logs, such as your IP address, for security. ", out("https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement", "GitHub's Privacy Statement")],
-          "Links to Ohio State, Rate My Professors and Finder open in a new tab and follow those sites' own rules. They only see the class or teacher you clicked, never your audit.")),
+          "Links to Ohio State, Rate My Professors and Finder open in a new tab and follow those sites' own rules. They only see the class or teacher you clicked, never your audit.",
+          `Feedback opens ${window.FEEDBACK.formReady ? "a Google Form or GitHub" : "GitHub"} in a new tab. That site gets only the details shown in the Feedback box, and you can leave those out. Never your audit or plan.`)),
         part("About This Project",
           h("p", null, "A student project, not run or approved by Ohio State. Class times and seats come from Ohio State's public class pages, and past grades come from public records prepared by Finder. The photos were taken by the planner's maker. Check your plan with your advisor before you enroll."),
-          h("p", { class: "soft" }, "Last updated December 19, 2026.")),
+          h("p", { class: "soft" }, "Last updated December 22, 2026.")),
         h("p", null, h("a", { href: NEW ? "#audit" : "#left" }, "Back to the Planner")))),
     ];
   }
