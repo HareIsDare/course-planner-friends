@@ -624,8 +624,11 @@ window.DEGREE = (() => {
         // The coming semester is now set, so the rest is arranged around it.
         for (const x of queue) if (full.set.has(x.s.id)) { if (!x.course) filled.push(x.s.id); x.course = full.set.get(x.s.id); fixed.set(x.s.id, first); }
         // Choices the student still has to make keep their place here when there's room.
-        let load = queue.reduce((n, x) => n + (fixed.has(x.s.id) ? x.s.hours : 0), 0);
-        let count = queue.filter((x) => fixed.has(x.s.id)).reduce((n, x) => n + weight(x.s.hours), 0) + courses.filter((c) => c.status !== "done" && termCode(c.term) === first).reduce((n, c) => n + weight(c.hours), 0);
+        // Classes the student already signed up for there take up room too.
+        const enrolled = courses.filter((c) => c.status !== "done" && termCode(c.term) === first);
+        const busy = enrolled.reduce((n, c) => n + weight(c.hours), 0);
+        let load = queue.reduce((n, x) => n + (fixed.has(x.s.id) ? x.s.hours : 0), 0) + total(enrolled);
+        let count = queue.filter((x) => fixed.has(x.s.id)).reduce((n, x) => n + weight(x.s.hours), 0) + busy;
         for (const x of queue) if (!x.course && plan[x.s.id].term === first && load + x.s.hours <= 17 && count + weight(x.s.hours) <= cap(first)) { fixed.set(x.s.id, first); load += x.s.hours; count += weight(x.s.hours); }
         pinned = true;
         const ends = (p) => Object.values(p).map((v) => v.term).sort().pop();
@@ -633,7 +636,7 @@ window.DEGREE = (() => {
         if (ends(next) > ends(plan)) {
           // Waiting on a required class whose times didn't fit would add a semester, so it stays in this one.
           const stay = queue.filter((x) => x.course && plan[x.s.id].term === first && !fixed.has(x.s.id));
-          if ([...queue.filter((x) => fixed.has(x.s.id)), ...stay].reduce((n, x) => n + x.s.hours, 0) <= 18 && [...queue.filter((x) => fixed.has(x.s.id)), ...stay].reduce((n, x) => n + weight(x.s.hours), 0) <= cap(first)) {
+          if ([...queue.filter((x) => fixed.has(x.s.id)), ...stay].reduce((n, x) => n + x.s.hours, 0) + total(enrolled) <= 18 && [...queue.filter((x) => fixed.has(x.s.id)), ...stay].reduce((n, x) => n + weight(x.s.hours), 0) + busy <= cap(first)) {
             stay.forEach((x) => fixed.set(x.s.id, first));
             next = shortest();
           }
