@@ -270,6 +270,8 @@ option { background: var(--card); color: var(--ink); }
   .sec .who { grid-column: 1 / -1; }
   .detail-top, .detail-body { padding-inline: 20px; }
 }
+/* Narrow calendars: tighter blocks, so the whole time shows. */
+@media (max-width: 960px) { .cal-in { min-width: 690px; } .block { padding-inline: 5px; font-size: 12.5px; } .block b { font-size: 15px; } }
 @media (max-width: 900px) {
   html { scroll-padding-top: 126px; }
   .top-act { order: 2; } .tabs { order: 3; width: 100%; margin-left: -8px; }
