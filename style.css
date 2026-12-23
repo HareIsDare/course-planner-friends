@@ -197,7 +197,7 @@ details { margin-top: 12px; } summary { cursor: pointer; font-weight: 700; paddi
 .block.clash { outline: 3px dashed var(--ink); outline-offset: 1px; }
 .online { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 18px 0 0 60px; }
 .pill { color: #fff; font: 700 17px/1 var(--slab); padding: 9px 14px; border-radius: 10px; }
-.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 20px; }
 .pick { overflow: hidden; display: flex; flex-direction: column; }
 .pick-top { color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
 .pick h3 { font: 700 25px/1 var(--slab); }
@@ -212,7 +212,7 @@ details { margin-top: 12px; } summary { cursor: pointer; font-weight: 700; paddi
 .pick .btns { margin-top: auto; }
 
 /* Semester Plan */
-.terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 22px; align-items: start; }
+.terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 22px; align-items: start; }
 .term { overflow: hidden; }
 .term-top { background: var(--red); color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; }
 .term.off .term-top { background: var(--c-gray); }
