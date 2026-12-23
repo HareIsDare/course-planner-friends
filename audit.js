@@ -433,8 +433,10 @@ window.AUDIT_READER = (() => {
       }
     }
     const courses = [...found.values()];
-    if (!courses.length) throw new AuditError("No classes could be read from that audit. Try saving it again from OSU's degree audit page.");
     const facts = totals(rows);
+    // A new student's audit has no classes yet, and says so in its totals.
+    const fresh = facts.left?.courses > 0 && facts.taken?.courses === 0 && facts.now?.courses === 0;
+    if (!courses.length && !fresh) throw new AuditError("No classes could be read from that audit. Try saving it again from OSU's degree audit page.");
     const audit = { program, courses, oldGE, leftHours: facts.left?.hours };
     if (!cse) {
       const { want, got, ...rest } = readNeeds(rows, program, oldGE);

@@ -85,3 +85,14 @@ test("an audit with a page missing is turned away, not half read", async () => {
   await assert.rejects(readAudit(whole.replace(/6 0 obj[\s\S]*?endobj\n/, "")), damaged, "no words for the second page");
   for (const part of ["5 0 obj", "/Contents 6", "6 0 obj", "Citizenship"]) await assert.rejects(readAudit(whole.slice(0, whole.indexOf(part))), damaged, `cut off at ${part}`);
 });
+
+test("a new student's audit with no classes yet still makes a plan", async () => {
+  const audit = (taken) => pdf([[HEAD, "Courses", "Taken In Progress Remaining Unmatched",
+    `${taken} courses (${taken * 3} hours) 0 courses (0 hours) 34 courses (129 hours) 0 courses (0 hours)`,
+    "# Mechanical Engineering - BSME", "MECHENG 3260 Mechanical Systems (3 hours) remaining"]]);
+  const { audit: found } = await readAudit(audit(0));
+  assert.deepEqual([found.courses.length, found.needs.length], [0, 1]);
+  assert.equal(build(load(), found).left.length, 1);
+  // When the audit says classes were taken and none could be read, something went wrong.
+  await assert.rejects(readAudit(audit(2)), { message: /No classes could be read/ });
+});
