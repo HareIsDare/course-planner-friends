@@ -633,8 +633,12 @@ export async function refresh({ root, src = SOURCES, now = new Date(), only = nu
     terms[code] = old.terms[code];
   }
   if (!Object.keys(terms).length) {
-    const latest = posted.filter((t) => t <= current).at(-1);
-    if (latest) await take(latest);
+    const newest = (list) => list.filter((t) => t <= current).sort().at(-1);
+    const latest = newest(posted);
+    const had = newest(Object.keys(old.terms));
+    // OSU's list can miss a semester for a day. That's no reason to go back to an older one.
+    if (had && !(latest >= had)) problems.push(`OSU no longer lists ${termName(had)}, so its old data was kept`);
+    else if (latest) await take(latest);
     if (!Object.keys(terms).length) Object.assign(terms, old.terms);
   }
   const codes = Object.keys(terms).sort();

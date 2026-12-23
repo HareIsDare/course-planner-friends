@@ -240,6 +240,10 @@ test("a semester that hasn't started doesn't vanish because OSU stopped listing 
   assert.match((await run()).problems.join(), /no longer lists Autumn 2027/);
   assert.deepEqual(Object.keys((await classes()).terms), ["1274", "1278"]);
 });
+test("doesn't go back to an older semester when OSU's list misses this one", async () => {
+  osu.list = ["1268"];
+  await keepsOld(/no longer lists Spring 2027/);
+});
 test("works out the semesters when OSU's list is down", async () => {
   osu.listDown = true;
   osu.posted[1278] = 100;
