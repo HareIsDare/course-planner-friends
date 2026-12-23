@@ -1047,6 +1047,7 @@
     const full = list.filter((p) => p.s?.seats && !isOpen(p.s));
     const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term && !keys.some((k) => sameClass(k, c.code))).reduce((n, c) => n + c.hours, 0);
     const load = hours + taking;
+    const unlisted = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term && !keys.some((k) => sameClass(k, c.code))).map((c) => c.code);
     const ideas = keys.filter((k) => SLOTS.some((s) => isIdea(s) && base(state.slots[s.id].course) === base(k)));
     const plannedHours = [...new Set((REQ.draftPicks[ui.term] ?? []).map((p) => p.split("|")[0]))].reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0);
     const untimed = live().map((s) => state.slots[s.id]).filter((v) => v.course && v.term === ui.term && !keys.some((k) => base(k) === base(v.course))).map((v) => v.course);
@@ -1065,6 +1066,7 @@
         !load && !untimed.length && !REQ.draftPicks[ui.term]?.length && (D.isSummer(ui.term) || AWAY[ui.term]) ? emptyNote() : load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
           plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,
         ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${full.some((p) => ideas.includes(p.key)) ? "The" : `${ideas.length > 1 ? "They have" : "It has"} open seats and the`} prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
+        unlisted.length ? h("p", { class: "alert" }, h("b", null, "Not on This Calendar: "), `You're already enrolled in ${listText(unlisted)}, and the times here don't work around ${unlisted.length > 1 ? "them" : "it"}. Press Upload My Schedule to add ${unlisted.length > 1 ? "them" : "it"} and see if anything overlaps.`) : null,
         pairs.map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Pick a different time for one of them.`)),
         missingParts(list).map((m) => h("p", { class: "alert" }, `${m.key} also needs a ${m.type}. Click Change Time to pick one.`)),
         untimed.length ? h("p", { class: "tip untimed" }, h("b", null, "No Time Picked Yet: "), `${untimed.join(", ")}. Open ${untimed.length > 1 ? "them" : "it"} in What I Need to add ${untimed.length > 1 ? "times" : "a time"}.`) : null,
