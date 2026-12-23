@@ -298,10 +298,11 @@ option { background: var(--card); color: var(--ink); }
 /* Very narrow phones: the Add button goes under the section, so it can't cover the days and time. */
 @media (max-width: 370px) { .sec { grid-template-columns: minmax(0, 1fr); } .sec .act { grid-row: auto; grid-column: 1; text-align: left; } }
 @media print {
-  .top, .foot, .btns, .linkbtn, .slot-act, .photo, .skip { display: none; }
-  .hero { height: auto; background: none; color: #000; }
+  .top, .foot, .btn, .btns, .linkbtn, .slot-act, .photo, .skip, .upload, .need, .num small { display: none !important; }
+  .hero, .hero.tall, .hero:not(.tall) { height: auto; padding: 0 0 12px; background: none; color: #000; }
+  .cal, .pick, .sec, .slot { break-inside: avoid; } .page h2 { break-after: avoid; }
   body { background: #fff; }
-  .block, .pick-top, .term-top, .badge { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .block, .pick-top, .term-top, .badge, .dots, .chip, .bar, .road, .detail-top, .seg, .meter { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
 /* Audit upload */
