@@ -350,7 +350,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .read { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; } .read li { border: 1px solid var(--line); border-radius: 12px; padding: 13px 16px; display: grid; gap: 8px; }
 .read-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .read h3 { font: 700 21px/1.1 var(--slab); }
 .which { display: grid; gap: 6px; font-weight: 600; } .which select { justify-self: start; max-width: 100%; }
-fieldset.changes { border: 0; margin: 0; min-width: 0; } .changes legend { float: left; font-weight: 800; } .changes legend + * { clear: both; } .changes .check { align-items: flex-start; } .changes .check input { flex: none; margin-top: 2px; }
+.changes .check { align-items: flex-start; } .changes .check input { flex: none; margin-top: 2px; }
 .keep { margin-top: 28px; padding: 22px 24px; display: grid; gap: 12px; } .keep h2 { font-size: 24px; }
 .gpa-note { margin: 16px 28px 0; }
 .wish { background: var(--sunk); border-radius: 12px; padding: 16px 18px; width: 100%; display: grid; gap: 10px; } .wish label, .keep label { font-weight: 800; } .wish select, .keep select { width: 100%; min-height: 46px; font-size: 16px; } .keep .alert { margin: 0; }
@@ -360,7 +360,7 @@ fieldset.changes { border: 0; margin: 0; min-width: 0; } .changes legend { float
 .pace-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; width: 100%; }
 .pace-field { display: grid; gap: 6px; align-content: start; }
 .pace-off { display: flex; flex-wrap: wrap; gap: 2px 18px; }
-.pace .changes { width: 100%; } .pace .changes p { margin: 0; } .pace fieldset.changes > * + * { margin-top: 8px; }
+.pace .changes { width: 100%; } .pace .changes p { margin: 0; }
 .pace-table { width: 100%; overflow-x: auto; }
 .pace-table table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 .pace-table caption { text-align: left; font-weight: 800; padding-bottom: 8px; }
