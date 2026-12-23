@@ -4,8 +4,11 @@
   const D = window.DEGREE;
   const app = document.getElementById("app");
 
+  // The folder copy opens from a file or a local server, and has its own "Update classes" file.
+  const LOCAL = /^(localhost|127\.0\.0\.1|)$/.test(location.hostname);
   if (!window.REQUIREMENTS || !DATA || !D || !window.AUDIT_READER || !window.SCHEDULE_READER) {
-    app.textContent = "Some files are missing. Check the data folder, then double-click “Update classes” and reload this page.";
+    app.textContent = LOCAL ? "Some files are missing. Check the data folder, then double-click “Update classes” and reload this page."
+      : "Part of the planner didn't load. Check your connection, then reload this page. Your saved plan is still here.";
     return;
   }
 
@@ -1586,7 +1589,7 @@
     const when = new Date(DATA.fetched).toLocaleString([], { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
     document.getElementById("foot").replaceChildren(h("div", { class: "wrap" },
       h("div", null, h("h2", null, "Keep It Fresh"),
-        h("p", null, `Classes and seats were saved ${when}. `, age >= 2 ? h("strong", null, `That's ${age} days old. `) : "", /^(localhost|127\.0\.0\.1|)$/.test(location.hostname) ? "To refresh, double-click “Update classes” in the planner folder, then reload this page." : "Check OSU for the latest seats."),
+        h("p", null, `Classes and seats were saved ${when}. `, age >= 2 ? h("strong", null, `That's ${age} days old. `) : "", LOCAL ? "To refresh, double-click “Update classes” in the planner folder, then reload this page." : "Check OSU for the latest seats."),
         h("p", null, "This isn't an official audit. Check with your advisor before you enroll. It's a student project, not run or approved by Ohio State."),
         h("p", null, h("a", { href: "#privacy" }, "Privacy and Storage")),
         NEW ? null : h("p", null, h("a", { href: "#audit" }, "Update or Remove Your Audit"))),
