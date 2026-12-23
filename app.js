@@ -1645,8 +1645,15 @@
       if (!app.contains(document.activeElement)) app.focus({ preventScroll: true });
     };
   }
+  // After a redraw, the second click of a double click would land on whatever moved under the mouse.
+  let redrawn = false;
+  app.addEventListener("click", (e) => {
+    if (e.detail < 2) redrawn = false;
+    else if (redrawn) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
   let shown = "";
   function render(focusId) {
+    redrawn = true;
     const t = tab();
     const refocus = focusId ? null : focusSpot(t === shown);
     shown = t;
