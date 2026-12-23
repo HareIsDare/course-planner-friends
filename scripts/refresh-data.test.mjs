@@ -249,6 +249,35 @@ test("the planner still makes a plan when a class is unfinished", async () => {
   for (const [what, change] of Object.entries(spoiled)) assert.deepEqual([...plan(change)], [...usual], `missing ${what}`);
 });
 
+// Summer and Autumn come out together, but most students skip summer.
+test("the planner suggests classes for the next semester the student takes", async () => {
+  const code = await Promise.all(["data/requirements.js", "degree.js"].map((f) => readFile(join(REPO, f), "utf8")));
+  const { courses } = (await classes()).terms[1272];
+  const plan = (terms, pace, keep) => {
+    const page = vm.createContext({ console });
+    page.window = page;
+    page.CLASSES = { terms: Object.fromEntries(terms.map((t) => [t, { name: t, courses: structuredClone(courses) }])) };
+    for (const c of code) vm.runInContext(c, page);
+    const needs = [0, 1, 2, 3].map((n) => ({ group: "Major", name: `CSE 201${n}`, path: "Major", n: 1, codes: [`CSE 201${n}`], ranges: [] }));
+    const made = page.DEGREE.build(page.REQUIREMENTS, page.CLASSES, { program: "Physics", courses: [{ code: "MATH 1151", title: "Calculus I", hours: 5, term: "Autumn 2026", status: "done" }], needs, met: [], ge: [], geDone: [] }, [], { pace, keep });
+    return { made, suggested: Object.keys(made.picks).filter((t) => made.picks[t].length).join(), used: new Set(Object.values(made.plan).map((v) => v.term)) };
+  };
+  const both = ["1274", "1278"];
+  assert.equal(plan(both, {}).suggested, "1278");
+  assert.equal(plan(both, {}).used.has("1274"), false);
+  assert.equal(plan(both, {}).made.terms[0].code, "1274", "Summer can still be picked by hand");
+  assert.equal(plan(both, { summer: 2 }).suggested, "1274");
+  assert.equal(plan(both, { summer: 2, off: ["1274"] }).suggested, "1278");
+  assert.equal(plan(both, { off: ["1278"] }).suggested, "");
+  assert.equal(plan(["1274"], {}).suggested, "");
+  assert.equal(plan(["1272", ...both], {}).suggested, "1272");
+  // A class moved to Summer by hand stays there when the plan is worked out again.
+  const { plan: slots, picks } = plan(both, {}).made;
+  const [id] = Object.keys(slots);
+  const drop = new Set(["CSE 2013"]);
+  assert.equal(plan(both, {}, { slots: { ...slots, [id]: { ...slots[id], term: "1274" } }, picks, drop }).made.plan[id].term, "1274");
+});
+
 test("names only what changed in the commit message", async () => {
   assert.equal(inWords(["classes and seats", "grades", "ratings"]), "classes, seats, grades and ratings");
   assert.equal(inWords(["classes and seats"]), "classes and seats");

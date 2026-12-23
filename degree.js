@@ -10,6 +10,8 @@ window.DEGREE = (() => {
   };
   const termName = (code) => `${{ 2: "Spring", 4: "Summer", 8: "Autumn" }[code[3]]} 20${code.slice(1, 3)}`;
   const isSummer = (code) => code[3] === "4";
+  // The next posted semester this student takes. Summer only counts for students who chose summer classes.
+  const coming = (DATA, away, summers) => Object.keys(DATA.terms).sort().find((t) => !away[t] && (!isSummer(t) || summers));
   function termsFrom(first, count) {
     const list = [first];
     while (list.length < count) {
@@ -480,7 +482,8 @@ window.DEGREE = (() => {
     // ---------- Suggested plan ----------
     const posted = Object.keys(DATA.terms).sort();
     const slots = left.flatMap((r) => r.slots.map((s) => ({ s, r })));
-    const first = posted[0];
+    // The list of semesters starts at the first one posted. Suggestions are for the first one the student takes.
+    const first = coming(DATA, away, summers) ?? posted[0];
     const plan = {};
     let picks = {};
     const filled = [];
@@ -488,7 +491,7 @@ window.DEGREE = (() => {
     let terms;
     let keep = opts.keep;
     if (AUDIT.suggested && !keep && !custom) {
-      const regular = termsFrom(first, 40).filter((t) => !isSummer(t));
+      const regular = termsFrom(posted[0], 40).filter((t) => !isSummer(t));
       const free = regular.filter((t) => !away[t]);
       for (const { s, r } of slots) {
         const [course, term] = AUDIT.suggested.slots[s.id] ?? [s.course ?? null, regular[0]];
@@ -498,12 +501,14 @@ window.DEGREE = (() => {
       if (opts.track && opts.track !== "none") keep = { slots: JSON.parse(JSON.stringify(plan)), picks };
     }
     if (!AUDIT.suggested || keep || custom) {
+      // The coming semester stays put, so nothing already scheduled gets moved. So does a class put in a summer before it.
+      const settledIn = (t) => t === first || (t >= posted[0] && t < first && !away[t]);
       const queue = slots.map(({ s, r }) => ({ s, r, course: s.course ?? (r.kind ? null : choiceOf(r)) })).sort((a, b) => a.r.rank - b.r.rank);
       const old = keep?.slots ?? {};
       for (const x of queue) {
         const was = old[x.s.id]?.course;
         if (!was || have.has(base(was)) || now.has(base(was))) continue;
-        const stays = old[x.s.id].term === first || inSpec.has(base(was)) || !keep.drop?.has(base(was));
+        const stays = settledIn(old[x.s.id].term) || inSpec.has(base(was)) || !keep.drop?.has(base(was));
         if (x.r.kind ? stays : stays && !x.r.named && x.r.options.includes(base(was)) && (x.r.id !== "capstone" || reachable(base(was)))) x.course = was;
       }
       const open = queue.filter((x) => x.r === tech && !wants.includes(x.course && base(x.course)));
@@ -532,8 +537,7 @@ window.DEGREE = (() => {
       }, 0);
       const swapped = keep && slots.every(({ s }) => old[s.id]) ? Object.fromEntries(queue.map((x) => [x.s.id, { course: x.course, term: old[x.s.id].term }])) : null;
       const simple = swapped && early(swapped) <= early(old);
-      // The coming semester stays put, so nothing already scheduled gets moved.
-      const fixed = new Map(keep ? queue.filter((x) => old[x.s.id]?.term === first).map((x) => [x.s.id, first]) : []);
+      const fixed = new Map(keep ? queue.filter((x) => settledIn(old[x.s.id]?.term)).map((x) => [x.s.id, old[x.s.id].term]) : []);
       const isCse = (x) => x.r.kind === "cse-elective" || /^CSE/.test(x.course ?? "");
       const free = termsFrom(first, 60).filter((t) => (!isSummer(t) || summers) && !away[t]);
       const end = free[free.length - 1];
@@ -548,7 +552,7 @@ window.DEGREE = (() => {
         const placed = new Map();
         const plan = {};
         let settled = 0;
-        for (const x of queue.filter((q) => fixed.has(q.s.id))) { plan[x.s.id] = { course: x.course, term: first }; settled += x.s.hours; if (x.course) { placed.set(x.course, first); placed.set(base(x.course), first); } }
+        for (const x of queue.filter((q) => fixed.has(q.s.id))) { const term = fixed.get(x.s.id); plan[x.s.id] = { course: x.course, term }; settled += x.s.hours; if (x.course) { placed.set(x.course, term); placed.set(base(x.course), term); } }
         let count = 0;
         let earned = unlisted + total(courses.filter((c) => c.status === "done"));
         for (const t of free) {
@@ -614,7 +618,7 @@ window.DEGREE = (() => {
         const gone = new Set(queue.filter((x) => old[x.s.id]?.course && old[x.s.id].course !== x.course).map((x) => base(old[x.s.id].course)));
         queue.forEach((x) => x.course && gone.delete(base(x.course)));
         picks = Object.fromEntries(Object.entries(keep.picks ?? {}).map(([t, list]) => [t, list.filter((p) => !gone.has(base(p.split("|")[0])))]));
-      } else if (first && DATA.terms[first] && !away[first]) {
+      } else if (DATA.terms[first] && !away[first] && cap(first)) {
         const full = fillFirst({ REQ, DATA, AUDIT, first, plan, queue, courses, have, now, isCse, earned: unlisted + total(courses), most: cap(first), want: likes });
         picks = { [first]: full.picks };
         // The coming semester is now set, so the rest is arranged around it.
@@ -638,7 +642,7 @@ window.DEGREE = (() => {
       }
     }
     const lastUsed = Object.values(plan).map((v) => v.term).sort().pop() ?? first;
-    terms = termsFrom(first, 60);
+    terms = termsFrom(posted[0], 60);
     terms = terms.slice(0, Math.max(9, terms.indexOf(lastUsed) + (AUDIT.suggested ? 1 : 4)));
     return { left, done, courses, have, now, away, pace, plan, picks, filled, pages: pagesFor(REQ, AUDIT), spec, inSpec, spill, byAudit, requirements: REQ.requirements, prereqs: REQ.prereqs, degreeHours: REQ.degreeHours, terms: terms.map((code) => ({ code, name: termName(code) })) };
   }
@@ -663,5 +667,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, loadSubjects, hasSubjects: () => loaded, specOf, specCodes, specText, termCode, termName, termsFrom, base, SAMPLE };
+  return { build, loadSubjects, hasSubjects: () => loaded, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
 })();
