@@ -296,7 +296,7 @@ option { background: var(--card); color: var(--ink); }
   .foot .wrap { grid-template-columns: minmax(0, 1fr); }
 }
 /* Very narrow phones: the Add button goes under the section, so it can't cover the days and time. */
-@media (max-width: 374px) { .top .tabs a { padding-inline: 3px; font-size: 13px; letter-spacing: -.01em; } }
+@media (max-width: 389px) { .top .tabs a { padding-inline: 3px; font-size: 13px; letter-spacing: -.01em; } }
 @media (max-width: 370px) { .sec { grid-template-columns: minmax(0, 1fr); } .sec .act { grid-row: auto; grid-column: 1; text-align: left; } }
 @media print {
   :root { color-scheme: light; }
