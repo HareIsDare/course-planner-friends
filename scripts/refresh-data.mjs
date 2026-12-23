@@ -38,7 +38,7 @@ const FLOOR = {
   regular: { courses: 350, sections: 1500, majorCourses: 250, seatShare: 0.5 },
 };
 // The most one day can take away from a semester the planner already has.
-const DROP = { courses: 0.1, sections: 0.15, seatShare: 0.15, taken: 0.3 };
+const DROP = { courses: 0.1, sections: 0.15, seatShare: 0.15, taken: 0.3, subjectSeats: 0.3, subjectTaken: 0.5 };
 const STALE_SEATS_DAYS = 14;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -331,6 +331,16 @@ const groups = (t) => {
   return out;
 };
 
+// Seats come from one list for each subject, so one bad list can hide inside good totals.
+const seatLists = (t) => {
+  const out = {};
+  for (const [code, c] of [...Object.entries(t.courses), ...Object.values(t.subjects).flatMap((s) => Object.entries(s))]) {
+    const x = (out[code.split(" ")[0]] ??= { sections: 0, listed: 0, taken: 0 });
+    for (const s of c.sections) { x.sections++; if (s.seats) { x.listed++; x.taken += s.seats[0]; } }
+  }
+  return out;
+};
+
 // A new semester only has to be big enough. One the planner already has can't lose much in a day.
 export function tooSmall(t) {
   const m = measure(t);
@@ -364,6 +374,13 @@ export function suspicious(old, t) {
   if (b.taken < a.taken * (1 - DROP.taken)) out.push(`seats taken fell from ${a.taken} to ${b.taken}`);
   const now = groups(t);
   for (const [g, n] of Object.entries(groups(old))) if (n >= 5 && (now[g] ?? 0) < n / 2) out.push(`${g} fell from ${n} classes to ${now[g] ?? 0}`);
+  const seats = seatLists(t);
+  for (const [s, x] of Object.entries(seatLists(old))) {
+    const y = seats[s];
+    if (!y?.sections || x.sections < 20) continue;
+    if (y.listed / y.sections < x.listed / x.sections - DROP.subjectSeats) out.push(`${s} sections with seat counts fell from ${x.listed} of ${x.sections} to ${y.listed} of ${y.sections}`);
+    else if (x.taken >= 100 && y.taken < x.taken * (1 - DROP.subjectTaken)) out.push(`${s} seats taken fell from ${x.taken} to ${y.taken}`);
+  }
   const bad = [...Object.values(t.courses), ...Object.values(t.subjects).flatMap((s) => Object.values(s))]
     .filter((c) => unfinished(c) || !(c.max > 0)).length;
   if (bad > 5) out.push(`${bad} classes are missing a title, hours or class number`);

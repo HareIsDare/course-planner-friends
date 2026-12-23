@@ -19,7 +19,7 @@ const REQ = {
 
 // What the pretend OSU answers. Each test bends one part of it.
 let osu;
-const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class", bend: () => {} });
+const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class", bend: () => {}, seats: (subject, text) => text });
 let server;
 let src;
 let root;
@@ -57,7 +57,7 @@ function answer(url) {
     const lines = rows(subject, subject === "ART" ? 300 : 100, term).flatMap((r) => [...r.sections.map((s) => (osu.newLayout
       ? `${subject} ${r.course.catalogNumber} ${s.classNumber} L M 0900A HA0001 ${osu.taken} of 40`
       : `     ${subject} ${r.course.catalogNumber}            ${s.classNumber} L                 M         0900A       HA0001      ${osu.taken}/40       P.T`)), ""]);
-    return [200, `${subject}         ${term} (Some 2027)         updated: ${osu.seatDate}\n\n   class#    (autoenrolls)    enrld/limit/+wait\n\n${lines.join("\n")}`];
+    return [200, osu.seats(subject, `${subject}         ${term} (Some 2027)         updated: ${osu.seatDate}\n\n   class#    (autoenrolls)    enrld/limit/+wait\n\n${lines.join("\n")}`)];
   }
   const count = osu.posted[q.get("term")] ?? 0;
   const subject = q.get("subject")?.toUpperCase();
@@ -170,6 +170,12 @@ test("a class worth 0 hours isn't unfinished", async () => {
   assert.equal((await classes()).terms[1272].courses["CSE 2005"].max, 0);
 });
 test("keeps old data when many classes are unfinished", async () => { osu.bend = (code, r) => { if (/^CSE 200/.test(code)) delete r.course.title; }; await keepsOld(/classes are missing a title/); });
+test("keeps old data when one subject's seat list is cut short or reset", async () => {
+  osu.seats = (subject, text) => (subject === "CSE" ? text.slice(0, text.length / 2) : text);
+  await keepsOld(/CSE sections with seat counts fell/);
+  osu.seats = (subject, text) => (subject === "CSE" ? text.replaceAll("10/40", "0/40") : text);
+  await keepsOld(/CSE seats taken fell/);
+});
 test("a real drop goes through with force", async () => {
   osu.posted[1272] = 75;
   assert.deepEqual((await run(JAN, { force: true })).problems, []);
