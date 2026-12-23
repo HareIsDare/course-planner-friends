@@ -14,7 +14,7 @@
   --slab: "Zilla Slab", Rockwell, "Roboto Slab", Georgia, serif;
   --sans: "Nunito Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --bg: #17181a; --card: #222427; --sunk: #2c2e32; --ink: #f4f3f2; --soft: #b5b7ba; --line: #3b3e42;
     --red-ink: var(--k-ink-dark); --full: #ff8fa3; --t-spare: #47151f; --charcoal: #f4f3f2; --on-charcoal: #17181a;
@@ -298,6 +298,7 @@ option { background: var(--card); color: var(--ink); }
 /* Very narrow phones: the Add button goes under the section, so it can't cover the days and time. */
 @media (max-width: 370px) { .sec { grid-template-columns: minmax(0, 1fr); } .sec .act { grid-row: auto; grid-column: 1; text-align: left; } }
 @media print {
+  :root { color-scheme: light; }
   .top, .foot, .btn, .btns, .linkbtn, .slot-act, .photo, .skip, .upload, .need, .num small { display: none !important; }
   .hero, .hero.tall, .hero:not(.tall) { height: auto; padding: 0 0 12px; background: none; color: #000; }
   .cal, .pick, .sec, .slot { break-inside: avoid; } .page h2 { break-after: avoid; }
