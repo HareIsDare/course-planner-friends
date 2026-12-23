@@ -257,6 +257,7 @@ window.DEGREE = (() => {
     const set = new Map();
     let codes = [];
     let picks = [];
+    const ideas = new Set();
     const held = new Set(queue.filter((x) => x.course).map((x) => base(x.course)));
     const here = (c) => codes.some((x) => x === c || base(x) === c);
     const rows = (list) => list.map((p) => { const [key, id] = p.split("|"); return { key, s: all[key].sections.find((x) => x.id === id) }; });
@@ -309,9 +310,11 @@ window.DEGREE = (() => {
       const next = pickTimes([...codes, code], all, mustBeOpen ? 600 : 3000, want);
       const got = new Set(next.map((p) => base(p.split("|")[0])));
       if (got.size !== codes.length + 1 || hours(next) > 17) return false;
-      if (mustBeOpen && rows(next).some((p) => base(p.key) === base(code) && !isOpen(p.s))) return false;
+      // Adding a class can move an earlier suggestion to another section, so they're all checked again.
+      if (mustBeOpen && rows(next).some((p) => !isOpen(p.s) && (base(p.key) === base(code) || ideas.has(base(p.key))))) return false;
       codes = [...codes, next.map((p) => p.split("|")[0]).find((k) => k === code || base(k) === code) ?? code];
       picks = next;
+      if (mustBeOpen) ideas.add(base(code));
       set.set(x.s.id, code);
       held.add(base(code));
       return true;

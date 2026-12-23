@@ -1064,7 +1064,7 @@
         up.read?.term === ui.term ? scheduleReview() : up.open ? uploadCard() : null,
         !load && !untimed.length && !REQ.draftPicks[ui.term]?.length && (D.isSummer(ui.term) || AWAY[ui.term]) ? emptyNote() : load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
           plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,
-        ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${ideas.length > 1 ? "They have" : "It has"} open seats and the prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
+        ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${full.some((p) => ideas.includes(p.key)) ? "The" : `${ideas.length > 1 ? "They have" : "It has"} open seats and the`} prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
         pairs.map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Pick a different time for one of them.`)),
         missingParts(list).map((m) => h("p", { class: "alert" }, `${m.key} also needs a ${m.type}. Click Change Time to pick one.`)),
         untimed.length ? h("p", { class: "tip untimed" }, h("b", null, "No Time Picked Yet: "), `${untimed.join(", ")}. Open ${untimed.length > 1 ? "them" : "it"} in What I Need to add ${untimed.length > 1 ? "times" : "a time"}.`) : null,
