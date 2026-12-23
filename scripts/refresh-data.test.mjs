@@ -204,6 +204,19 @@ test("rolls to new semesters by itself", async () => {
   assert.deepEqual((await run(new Date("2027-05-03T12:00:00Z"))).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
 });
+test("Summer stays until Autumn is posted, even once it has started", async () => {
+  osu.list.push("1274");
+  osu.posted[1274] = 100;
+  await run();
+  assert.deepEqual(Object.keys((await classes()).terms), ["1274"]);
+  osu.seatDate = "02-May-2027";
+  assert.deepEqual((await run(new Date("2027-05-03T12:00:00Z"))).problems, []);
+  assert.deepEqual(Object.keys((await classes()).terms), ["1274"]);
+  osu.list.push("1278");
+  osu.posted[1278] = 100;
+  await run(new Date("2027-05-04T12:00:00Z"));
+  assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
+});
 test("a semester that hasn't started doesn't vanish because OSU stopped listing it", async () => {
   osu.list.push("1274", "1278");
   osu.posted[1274] = osu.posted[1278] = 100;
