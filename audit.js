@@ -191,7 +191,7 @@ window.AUDIT_READER = (() => {
   const letters = (s) => s.toLowerCase().replace(/&|\band\b/g, "").replace(/[^a-z]/g, "");
   const COURSE = /(?:^|\(through\s+|[,;]\s+)([A-Z][A-Z&]{1,9}) (\d{4}(?:\.\d{1,2})?[A-Z]{0,2}|SPL|[GST]\d{3}(?:\.\d{1,2})?) (.*?) ?\((\d+(?:\.\d+)?) hours?\b/g;
   // Marks that never earn credit. R means the student only sat in on the class.
-  const FAILED = /^#?K?(E|EN|EU|NP|NEN|U|W|I|IX|R)$/;
+  const FAILED = /^#?K?(E|EN|EU|NP|NEN|U|UEN|W|I|IX|R)$/;
 
   // ---------- Majors other than CSE ----------
   // Their rules aren't in this planner, so it goes by what the audit itself says is left.
