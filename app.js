@@ -1410,7 +1410,8 @@
     try { found = await window.AUDIT_READER.read(file); if (found.audit.needs) await D.loadSubjects(); wishNew = found.backup ? found.backup.track ?? "" : firstWish(found.audit); say("Your audit was read. Check it below."); }
     catch (e) { problem = e instanceof window.AUDIT_READER.AuditError ? e.message : "That file couldn't be opened. Try another one."; }
     busy = false;
-    render();
+    // Showing the result also works out a plan. If that fails, say so instead of staying on "Reading Your Audit".
+    try { render(); } catch (e) { console.error(e); found = null; problem = "That file couldn't be opened. Try another one."; say(problem); render(); }
     if (found) { const el = document.getElementById("found"); el?.scrollIntoView({ block: "center" }); el?.focus({ preventScroll: true }); }
   }
 
