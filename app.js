@@ -553,7 +553,7 @@
     return h("form", { class: "card need", onsubmit: (e) => { e.preventDefault(); ui.needNow = true; show(); } },
       h("label", { for: "need" }, "Do I Need This Class?"),
       h("div", { class: "need-row" },
-        h("input", { type: "search", id: "need", list: "need-list", autocomplete: "off", placeholder: "Try ANTHROP 2200", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); } }),
+        h("input", { type: "search", id: "need", list: "need-list", autocomplete: "off", placeholder: "Try ANTHROP 2200", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); }, onkeydown: (e) => { if (e.key === "Enter") { ui.needNow = true; show(); } } }),
         h("button", { class: "btn main", "aria-label": "Check if I need this class" }, "Check")),
       h("datalist", { id: "need-list" }, [...KNOWN].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
       out);
