@@ -176,6 +176,12 @@ test("keeps old data when one subject's seat list is cut short or reset", async 
   osu.seats = (subject, text) => (subject === "CSE" ? text.replaceAll("10/40", "0/40") : text);
   await keepsOld(/CSE seats taken fell/);
 });
+test("keeps old data when class times or prereqs go blank", async () => {
+  osu.bend = (code, r) => { for (const s of r.sections) for (const m of s.meetings) m.startTime = m.endTime = null; };
+  await keepsOld(/class times fell/);
+  osu.bend = (code, r) => { r.course.description = ""; };
+  await keepsOld(/classes with prereqs fell/);
+});
 test("a real drop goes through with force", async () => {
   osu.posted[1272] = 75;
   assert.deepEqual((await run(JAN, { force: true })).problems, []);

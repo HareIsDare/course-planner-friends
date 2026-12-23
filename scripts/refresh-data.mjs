@@ -38,7 +38,7 @@ const FLOOR = {
   regular: { courses: 350, sections: 1500, majorCourses: 250, seatShare: 0.5 },
 };
 // The most one day can take away from a semester the planner already has.
-const DROP = { courses: 0.1, sections: 0.15, seatShare: 0.15, taken: 0.3, subjectSeats: 0.3, subjectTaken: 0.5 };
+const DROP = { courses: 0.1, sections: 0.15, seatShare: 0.15, taken: 0.3, subjectSeats: 0.3, subjectTaken: 0.5, timed: 0.3, prereqs: 0.3 };
 const STALE_SEATS_DAYS = 14;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -323,6 +323,8 @@ export function measure(t) {
     majorCourses: sum(Object.values(t.subjects).map((s) => Object.keys(s).length)),
     seatShare: all.length ? withSeats.length / all.length : 0,
     taken: sum(withSeats.map((s) => s.seats[0])),
+    timed: all.filter((s) => s.meetings.some((m) => m.start)).length,
+    prereqs: main.filter((c) => c.prereq).length,
   };
 }
 const groups = (t) => {
@@ -370,6 +372,8 @@ export function suspicious(old, t) {
     const most = DROP[k] ?? DROP.courses;
     if (b[k] < a[k] * (1 - most)) out.push(`${k} fell from ${a[k]} to ${b[k]}`);
   }
+  if (b.timed < a.timed * (1 - DROP.timed)) out.push(`sections with class times fell from ${a.timed} to ${b.timed}`);
+  if (b.prereqs < a.prereqs * (1 - DROP.prereqs)) out.push(`classes with prereqs fell from ${a.prereqs} to ${b.prereqs}`);
   if (b.seatShare < a.seatShare - DROP.seatShare) out.push(`sections with seat counts fell from ${Math.round(a.seatShare * 100)}% to ${Math.round(b.seatShare * 100)}%`);
   if (b.taken < a.taken * (1 - DROP.taken)) out.push(`seats taken fell from ${a.taken} to ${b.taken}`);
   const now = groups(t);
