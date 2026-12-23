@@ -1663,6 +1663,9 @@
     const keep = focusId ? document.getElementById(focusId) : null;
     const caret = keep?.type === "search" ? keep.selectionStart : null;
     document.querySelectorAll("[data-tab]").forEach((a) => (a.dataset.tab === t ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    // On very narrow screens the tabs scroll sideways, so bring the open one into view.
+    const open = document.querySelector(".tabs [aria-current]");
+    if (open) { const bar = open.parentElement, a = open.getBoundingClientRect(), b = bar.getBoundingClientRect(); bar.scrollLeft += a.right > b.right ? a.right - b.right : Math.min(0, a.left - b.left); }
     app.replaceChildren(...VIEWS[t]().flat(3).filter(Boolean));
     if (D.missedSubjects()) [...app.querySelectorAll(":scope > .hero, :scope > .road")].pop()?.after(h("div", { class: "wrap", style: "padding-top: 24px" }, h("p", { class: "alert", role: "alert" }, "Some class lists didn't load, so classes and times may be missing. Check your connection, then reload this page.")));
     if (focusId) {
