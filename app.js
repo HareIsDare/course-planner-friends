@@ -304,7 +304,11 @@
       return s.auto.length ? other.auto.some((a) => s.auto.includes(a)) : !other.auto.length;
     });
     state.picks[term] = [...kept, ...s.auto.filter((a) => c.sections.some((x) => x.id === a)).map((a) => `${key}|${a}`), `${key}|${s.id}`];
+    const had = SLOTS.filter((x) => x.req.id === reqId).map((x) => state.slots[x.id].course).filter(Boolean);
     assign(key, reqId, term);
+    // The class this one replaced gives up its time too.
+    const out = had.filter((c) => !SLOTS.some((x) => sameClass(state.slots[x.id].course, c)));
+    for (const t in state.picks) state.picks[t] = state.picks[t].filter((p) => !out.some((c) => sameClass(p.split("|")[0], c)));
     save();
     say(`${key} added to ${termName(term)}`);
     render();
