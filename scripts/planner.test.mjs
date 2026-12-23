@@ -32,3 +32,12 @@ test("classes the student already signed up for count toward the coming semester
   const hours = left.flatMap((r) => r.slots).filter((s) => plan[s.id].term === "1272").reduce((n, s) => n + s.hours, 6);
   assert.ok(hours <= 18, `${hours} hours in one semester`);
 });
+
+test("a class can count for the major and for the General Education part the audit lists it under", () => {
+  const took = (code, hours, fills) => ({ code, title: "Class", hours, term: "Spring 2026", status: "done", fills });
+  const { done, left } = build(load(), { courses: [took("PHILOS 2338", 4, "ge-citizen"), took("ENGR 1100.11", 1, "ge-launch")] });
+  for (const id of ["ethics", "survey", "ge-citizen", "ge-launch"]) assert.ok(done.some((r) => r.id === id), `${id} is done`);
+  assert.ok(left.some((r) => r.id === "theme"), "one class still fills only one theme");
+  // Without the audit saying so, a class never counts twice.
+  assert.ok(build(load(), { courses: [took("PHILOS 2338", 4)] }).left.some((r) => r.id === "ge-citizen"));
+});

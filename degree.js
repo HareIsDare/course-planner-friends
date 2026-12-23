@@ -358,7 +358,7 @@ window.DEGREE = (() => {
     const done = [];
     const left = [];
     const want = (r, codes) => codes.flatMap((o) => courses.filter((c) => !c.fills && (c.code === o || base(c.code) === o || plain(c.code) === o)));
-    const use = (r, list) => list.forEach((c) => { c.fills = r.id; });
+    const use = (r, list) => list.forEach((c) => { c.fills ??= r.id; });
     const total = (list) => list.reduce((n, c) => n + c.hours, 0);
     const cut = (r, hours) => {
       const slots = [];
@@ -371,13 +371,15 @@ window.DEGREE = (() => {
     // Exact classes first, then General Education as the audit lists it, then electives from what's left over.
     const kinds = { hours: 3, "cse-elective": 3, ge: 2, citizen: 2, theme: 2 };
     const step = (r) => kinds[r.kind] ?? 1;
+    const general = new Set(REQ.requirements.filter((r) => r.group === "General education").map((r) => r.id));
     for (const r of [...REQ.requirements].sort((a, b) => step(a) - step(b))) {
       if (AUDIT.oldGE && r.group === "General education") continue;
       if (marked.includes(r.id)) { results.set(r, { list: [], need: 0, marked: true }); continue; }
       if (r.need) { settle(r, [], r.hours); continue; }
-      const hinted = courses.filter((c) => !c.fills && c.hint === r.id);
+      // The audit can count one class for the major and for the General Education part it's listed under.
+      const hinted = courses.filter((c) => c.hint === r.id && (!c.fills || (r.group === "General education" && !general.has(c.fills))));
       if (step(r) === 1) {
-        const list = want(r, [...r.options.filter((o) => inSpec.has(o)), ...r.options, ...(r.also ?? [])]).slice(0, 1);
+        const list = [...want(r, [...r.options.filter((o) => inSpec.has(o)), ...r.options, ...(r.also ?? [])]), ...(general.has(r.id) ? hinted : [])].slice(0, 1);
         settle(r, list, list.length ? 0 : r.hours);
       } else if (r.kind === "ge") {
         const list = hinted.length ? hinted : want(r, r.options).slice(0, 1);
