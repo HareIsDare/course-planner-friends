@@ -81,7 +81,10 @@
 
   const posted = Object.keys(DATA.terms).sort();
   const termCodes = posted.some((c) => !AWAY[c]) ? posted.filter((c) => !AWAY[c]) : posted;
-  const ui = { filter: "left", req: REQ.left[0]?.id, term: termCodes[0], open: new Set(), search: "", seatsOnly: false, readyOnly: true, online: false, need: "", needNow: false };
+  // Opens on the next semester the student takes. Summer counts if their pace has summers or something is already planned there.
+  const takes = (t) => !AWAY[t] && (!D.isSummer(t) || Boolean(PACE.summer || state.picks[t]?.length) || SLOTS.some((s) => state.slots[s.id].term === t) || COURSES.some((c) => c.status !== "done" && D.termCode(c.term) === t));
+  const NEXT = termCodes.find(takes);
+  const ui = { filter: "left", req: REQ.left[0]?.id, term: NEXT ?? termCodes[0], open: new Set(), search: "", seatsOnly: false, readyOnly: true, online: false, need: "", needNow: false };
 
   // With only one class to choose from, show its times right away.
   for (const r of REQ.left) if (r.options.length === 1) ui.open.add(`${r.id}|${r.options[0]}`);
@@ -710,6 +713,15 @@
     });
   }
 
+  // Says why a semester is empty when the student isn't planning to take it, and where their next one is.
+  function emptyNote() {
+    const next = SLOTS.length ? REQ.planTerms.find((t) => t.code > ui.term && !D.isSummer(t.code) && !AWAY[t.code]) : null;
+    return h("p", { class: "tip", id: "empty-term" }, h("b", null, `Nothing Is Planned for ${termName(ui.term)}. `),
+      AWAY[ui.term] ? "You have this semester off. " : PACE.summer ? "Add a class from What I Need. " : "Your pace has no summer classes. ",
+      !next ? "" : termCodes.includes(next.code) ? `To plan ${next.name}, choose it in the semester menu above. ` : `OSU hasn't posted ${next.name} classes yet. Once they're out, the planner opens there and suggests classes and times. `,
+      AWAY[ui.term] || PACE.summer ? "" : ["To take summer classes, change Your Pace on the ", h("a", { href: "#plan" }, "Semester Plan"), " page."]);
+  }
+
   function reqButton(r, line, todo) {
       return h("button", { class: `req${todo ? " todo" : ""}`, "aria-current": r.id === ui.req ? "true" : null, onclick: () => {
         ui.req = r.id; ui.search = ""; render();
@@ -757,7 +769,7 @@
     return h("div", { class: "road" }, h("ol", { class: "wrap" },
       path.map(({ t, n, away, to }, i) => away
         ? h("li", { class: "away" }, h("a", { href: "#plan" }, h("i", null, star()), h("b", null, away), h("small", null, to === t.name ? t.name : `${t.name} to ${to}`)))
-        : h("li", { class: i ? "" : "next" }, h("a", { href: i ? "#plan" : "#schedule" }, h("i", null, n), h("b", null, t.name), h("small", null, i ? hrs(n) : "Up Next")))),
+        : h("li", { class: i ? "" : "next" }, h("a", { href: i ? "#plan" : "#schedule", onclick: () => { if (!i && termCodes.includes(t.code)) ui.term = t.code; } }, h("i", null, n), h("b", null, t.name), h("small", null, i ? hrs(n) : "Up Next")))),
       h("li", { class: "grad" }, h("span", null, h("i", null, gradCap()), h("b", null, "Graduate"), h("small", null, stops.length ? `After ${stops[stops.length - 1].t.name}` : "")))));
   }
   function star() {
@@ -787,6 +799,7 @@
           [["done", done, "Done"], ["now", now, "Now"], ["left", left, "Left"]].filter((x) => x[1]).map(([k, n, text]) => h("i", { class: `k-${k}`, style: `flex:${n}` }, `${n} ${text}`))))),
       road(),
       h("div", { class: "wrap page" },
+        !NEXT && !takes(ui.term) ? emptyNote() : null,
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
         STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
         transferTip(),
@@ -1030,7 +1043,7 @@
       h("div", { class: "wrap page" },
         up.undo ? h("div", { class: "tip", id: "schedule-done", tabindex: "-1" }, h("b", null, "Your Schedule Is Updated. "), "Not what you wanted? ", h("button", { class: "linkbtn", onclick: () => { state = JSON.parse(up.undo); up.undo = null; save(); say("Your old schedule is back"); render(); } }, "Undo")) : null,
         up.read?.term === ui.term ? scheduleReview() : up.open ? uploadCard() : null,
-        load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
+        !load && !untimed.length && !REQ.draftPicks[ui.term]?.length && (D.isSummer(ui.term) || AWAY[ui.term]) ? emptyNote() : load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
           plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,
         ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${ideas.length > 1 ? "They have" : "It has"} open seats and the prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
         pairs.map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Pick a different time for one of them.`)),
@@ -1100,7 +1113,7 @@
     const offNow = draft.off ?? Object.keys(PLAN.away);
     // Summers only show once summer classes are on, unless one is already set as a semester off.
     const offOptions = ahead.slice(0, 13).filter((t) => !t.endsWith("4") || draft.summer || offNow.includes(t));
-    const posted = Object.keys(DATA.terms).sort()[0];
+    const coming = D.coming(DATA, Object.fromEntries(offNow.map((t) => [t, true])), draft.summer);
     const changed = JSON.stringify(cleanPace(draft)) !== JSON.stringify(PACE);
     const next = tryPace(cleanPace({ classes: draft.classes, summer: draft.summer, off: draft.off }));
     const nowEnd = endTerm();
@@ -1127,7 +1140,7 @@
         h("div", { class: "pace-off" }, offOptions.map((t) => h("label", { class: "check" },
           h("input", { type: "checkbox", id: `off-${t}`, checked: offNow.includes(t), onchange: (e) => set({ off: e.target.checked ? [...offNow, t] : offNow.filter((x) => x !== t) }, `off-${t}`) }),
           PLAN.away[t] && PLAN.away[t] !== "Time Off" ? `${D.termName(t)} (${PLAN.away[t]})` : D.termName(t))))),
-      posted ? h("fieldset", { class: "changes" }, h("legend", null, `Class Times for ${termName(posted)}`),
+      posted.length ? h("fieldset", { class: "changes" }, h("legend", null, `Class Times for ${coming ? termName(coming) : "Your Next Semester"}`),
         select("pace-early", "Start No Earlier Than", STARTS, draft.early, (v) => set({ early: Number(v) || undefined }, "pace-early")),
         h("p", { class: "soft" }, "Days you'd like to keep free:"),
         h("div", { class: "pace-off" }, WEEKDAYS.map(([d, name]) => h("label", { class: "check" },
