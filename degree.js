@@ -65,12 +65,14 @@ window.DEGREE = (() => {
   // Majors other than CSE need more class lists, so those files only load for the students who use them.
   let loading = null;
   let loaded = false;
+  let missed = false; // A class list that did not arrive.
   function loadSubjects() {
     loading ??= Promise.all(window.REQUIREMENTS.majorSubjects.map((s) => new Promise((next) => {
       const el = document.createElement("script");
       // The stamp changes with the data, so the browser never pairs new classes with an old list.
       el.src = `data/subjects/${s}.js?v=${encodeURIComponent(window.CLASSES.stamp ?? window.CLASSES.fetched)}`;
-      el.onload = el.onerror = next;
+      el.onload = next;
+      el.onerror = () => { missed = true; next(); };
       document.head.append(el);
     }))).then(() => {
       for (const file of window.SUBJECTS ?? []) {
@@ -672,5 +674,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, loadSubjects, hasSubjects: () => loaded, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
+  return { build, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
 })();

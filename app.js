@@ -8,7 +8,7 @@
   const LOCAL = /^(localhost|127\.0\.0\.1|)$/.test(location.hostname);
   if (!window.REQUIREMENTS || !DATA || !D || !window.AUDIT_READER || !window.SCHEDULE_READER) {
     app.textContent = LOCAL ? "Some files are missing. Check the data folder, then double-click “Update classes” and reload this page."
-      : "Part of the planner didn't load. Check your connection, then reload this page. Your saved plan is still here.";
+      : "Part of the planner didn't load. Check your connection, then reload this page.";
     return;
   }
 
@@ -1642,6 +1642,7 @@
     const caret = keep?.type === "search" ? keep.selectionStart : null;
     document.querySelectorAll("[data-tab]").forEach((a) => (a.dataset.tab === t ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
     app.replaceChildren(...VIEWS[t]().flat(3).filter(Boolean));
+    if (D.missedSubjects()) [...app.querySelectorAll(":scope > .hero, :scope > .road")].pop()?.after(h("div", { class: "wrap", style: "padding-top: 24px" }, h("p", { class: "alert", role: "alert" }, "Some class lists didn't load, so classes and times may be missing. Check your connection, then reload this page.")));
     if (focusId) {
       const el = document.getElementById(focusId);
       el?.focus({ preventScroll: true });
