@@ -1445,7 +1445,9 @@
     const audit = { ...result.audit };
     if (!result.backup && !NEW && !audit.sample && !AUDIT.sample && AUDIT.away) audit.away = AUDIT.away;
     if (!keepBox.grades && !audit.sample) audit.courses = strip(audit.courses);
+    let old = [];
     try {
+      old = Object.values(KEYS).map((k) => [k, localStorage.getItem(k)]);
       if (!keepPlan) for (const k of [KEYS.state, KEYS.marked, KEYS.gpa]) localStorage.removeItem(k);
       localStorage.setItem(KEYS.audit, JSON.stringify({ audit, grades: keepBox.grades ? result.grades ?? { repeated: [] } : null }));
       if (wishNew) localStorage.setItem(KEYS.track, JSON.stringify(wishNew)); else localStorage.removeItem(KEYS.track);
@@ -1455,7 +1457,14 @@
       }
       for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
       if (result.backup?.pace) localStorage.setItem(KEYS.pace, JSON.stringify(cleanPace(result.backup.pace)));
-    } catch { problem = "Your browser won't let this page save. Check that you aren't in a private window."; found = null; render(); return; }
+    } catch {
+      // The new audit didn't fit, so put the old plan back.
+      try {
+        for (const [k] of old) localStorage.removeItem(k);
+        for (const [k, v] of old) if (v !== null) localStorage.setItem(k, v);
+      } catch { /* Nothing was saved before either. */ }
+      problem = "Your browser won't let this page save. Check that you aren't in a private window, and that this device isn't out of storage."; found = null; render(); return;
+    }
     history.replaceState(null, "", "#left");
     location.reload();
   }
