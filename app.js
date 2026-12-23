@@ -1590,6 +1590,7 @@
   const tab = () => (location.hash === "#privacy" ? "privacy" : NEW ? "audit" : VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "left");
   function render(focusId) {
     const t = tab();
+    document.body.dataset.screen = NEW && t === "audit" ? "start" : t; // The Feedback box names the screen.
     const keep = focusId ? document.getElementById(focusId) : null;
     const caret = keep?.type === "search" ? keep.selectionStart : null;
     document.querySelectorAll("[data-tab]").forEach((a) => (a.dataset.tab === t ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
