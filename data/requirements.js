@@ -131,7 +131,7 @@ window.REQUIREMENTS = {
   ],
   "published": [
     { "major": ".", "lists": [
-      { "name": "Civic Literacy", "overlay": true, "rank": 5, "options": ["CIVICLL 2110", "HISTORY 2003", "PHILOS 2490", "POLITSC 1166", "CLAS 2207", "AFAMAST 2006", "COMPSTD 2006", "WGSST 2006", "ENGLISH 2195"],
+      { "name": "Civic Literacy", "overlay": true, "rank": 3.3, "options": ["CIVICLL 2110", "HISTORY 2003", "PHILOS 2490", "POLITSC 1166", "CLAS 2207", "AFAMAST 2006", "COMPSTD 2006", "WGSST 2006", "ENGLISH 2195"],
         "note": "This one is for students who graduate in Spring 2030 or later. These classes also count for General Education, so one class can cover both for most majors." },
       { "name": "World Language|Foreign Language", "hours": 4, "rank": 3, "closed": true, "options": [],
         "note": "Arts and Sciences majors finish this by taking one language through the third class (1103), or by testing out or getting a waiver. If you know a language or took one in high school, ask your advisor about a placement test before you sign up." }] },
