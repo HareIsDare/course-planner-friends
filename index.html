@@ -11,8 +11,8 @@
 
 <!-- Raise v= whenever the code changes, so browsers never mix new and old files.
      The refresh script sets it for classes.js, ratings.js and grades.js. -->
-<link rel="stylesheet" href="style.css?v=6">
-<script src="colors.js?v=6"></script>
+<link rel="stylesheet" href="style.css?v=7">
+<script src="colors.js?v=7"></script>
 </head>
 <body>
 <a class="skip" href="#app">Skip to Main Content</a>
@@ -28,7 +28,10 @@
       <a href="#plan" data-tab="plan">Semester Plan</a>
       <a href="#classes" data-tab="classes">My Classes</a>
     </nav>
-    <button class="paint" type="button" popovertarget="colors"><i aria-hidden="true"></i>Colors</button>
+    <div class="top-act">
+      <button class="paint" id="feedback-open" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg><span>Feedback</span></button>
+      <button class="paint wheel" type="button" popovertarget="colors"><i aria-hidden="true"></i><span>Colors</span></button>
+    </div>
   </div>
 </header>
 <section class="colors" id="colors" popover aria-label="Customize colors">
@@ -38,16 +41,36 @@
   <div id="swatches"></div>
   <p>Very bright colors are darkened a little so the words stay easy to read.</p>
 </section>
+<dialog class="feedback" id="feedback" aria-labelledby="feedback-title">
+  <div class="fb-in">
+    <div class="fb-top">
+      <h2 id="feedback-title">Send Feedback</h2>
+      <button class="btn" type="button" data-part="close">Close</button>
+    </div>
+    <fieldset>
+      <legend>What Would You Like to Do?</legend>
+      <label><input type="radio" name="feedback-kind" value="bug" checked autofocus><span>Report a Bug</span></label>
+      <label><input type="radio" name="feedback-kind" value="idea"><span>Suggest a Fix or Idea</span></label>
+    </fieldset>
+    <p class="note"><b>Keep Your Audit Private.</b> Don't send your audit, or a screenshot that shows your name, student ID or grades.</p>
+    <div class="fb-go">
+      <a class="btn main" data-part="issue" target="_blank" rel="noopener noreferrer">Continue on GitHub (Public)<span class="sr">, opens a new tab</span>&nbsp;&#8599;</a>
+      <p>GitHub needs a free account, and <b>anyone can see what you post there</b>. It also gets blank headings to write under.</p>
+      <p>What you write is sent when you submit it there.</p>
+    </div>
+  </div>
+</dialog>
 <main id="app" tabindex="-1"><p style="padding: 32px 24px; font-size: 18px">If this message stays here, you're looking at a preview that can't run the planner. Open index.html in Chrome or Edge instead.</p></main>
 <footer id="foot" class="foot"></footer>
 <div id="live" class="sr" aria-live="polite"></div>
-<script src="data/requirements.js?v=6"></script>
+<script src="data/requirements.js?v=7"></script>
 <script src="data/classes.js?v=43f86dbdd9"></script>
 <script src="data/ratings.js?v=9b4a95e280"></script>
 <script src="data/grades.js?v=3e38f25fbf"></script>
-<script src="degree.js?v=6"></script>
-<script src="audit.js?v=6"></script>
-<script src="schedule.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="degree.js?v=7"></script>
+<script src="audit.js?v=7"></script>
+<script src="schedule.js?v=7"></script>
+<script src="feedback.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
