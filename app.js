@@ -76,12 +76,14 @@
       let term = v.term;
       if ((saved.away ?? "") !== awayKey) term = saved.away ? (AWAY[term] ? free.find((c) => c > term) ?? term : term) : moved(term);
       const course = texts([v.course])[0] ?? null;
-      const taken = course && (PLAN.have.has(course) || PLAN.now.has(course));
+      // A class the audit still wants stays, even if it was taken once.
+      const taken = course && (PLAN.have.has(course) || PLAN.now.has(course)) && !sameClass(PLAN.plan[id].course, course);
       base.slots[id] = { course: taken ? null : course, term: REQ.planTerms.some((t) => t.code === term) ? term : base.slots[id].term };
     }
     base.picks = readPicks(saved.picks) ?? base.picks;
     return base;
   }
+  const sameClass = (a, b) => Boolean(a && b) && D.base(a) === D.base(b);
   let state = loadState();
   function save() {
     try { localStorage.setItem(KEYS.state, JSON.stringify(state)); } catch { say("Your browser isn't saving changes."); }
@@ -457,7 +459,6 @@
 
   // ---------- Do I need this class? ----------
   const listText = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
-  const sameClass = (a, b) => Boolean(a && b) && base(a) === base(b);
   const endTerm = () => SLOTS.filter((s) => !s.req.overlay).map((s) => state.slots[s.id].term).sort().pop() ?? "";
   const planFor = (r) => live().filter((s) => s.req.id === r.id).map((s) => state.slots[s.id].course).filter(Boolean);
   const hasRoom = (r) => live().some((s) => s.req.id === r.id && !state.slots[s.id].course);
@@ -478,14 +479,14 @@
   function findNeed(code) {
     const c = termCodes.map((t) => courseAt(code, t) ?? courseAt(keysFor(code, t)[0], t)).find(Boolean);
     const mine = COURSES.find((x) => sameClass(x.code, code));
-    if (mine) {
+    const slot = live().find((s) => sameClass(state.slots[s.id].course, code));
+    if (mine && !(mine.status === "done" && slot)) {
       const used = REQ.done.find((r) => r.id === mine.fills && r.id !== "extra") ?? REQ.left.find((r) => r.id === mine.fills);
       const counts = used ? ` It counts for ${cap(used.name)}.` : "";
       return mine.status === "done"
         ? { ok: false, title: "You Already Took This", text: `It's on your audit, so you don't need it again.${counts}` }
         : { ok: false, title: "You're Taking This Now", text: `You don't need to sign up for it again.${counts}` };
     }
-    const slot = live().find((s) => sameClass(state.slots[s.id].course, code));
     if (slot) return { ok: true, c, req: slot.req, title: "Yes, It's in Your Plan", text: `It counts for ${cap(slot.req.name)} in ${termName(state.slots[slot.id].term)}.` };
     const open = REQ.left.filter((r) => fits(r, code, c) && (r.kind !== "theme" || !c || themeFits(code, c, r)));
     const room = open.filter(hasRoom);
