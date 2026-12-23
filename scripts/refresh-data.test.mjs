@@ -19,7 +19,7 @@ const REQ = {
 
 // What the pretend OSU answers. Each test bends one part of it.
 let osu;
-const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class", bend: () => {}, seats: (subject, text) => text });
+const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class", counts: [9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0], bend: () => {}, seats: (subject, text) => text });
 let server;
 let src;
 let root;
@@ -45,7 +45,7 @@ function answer(url) {
     if (path === "/finder/ratings.json") return [200, { professors: [...people.map(([s, n], i) => ({ legacyId: i + 1, firstName: "Pat", lastName: `Teacher${s}${n}`, department: s })), ...Array.from({ length: 1000 }, (_, i) => ({ legacyId: 5000 + i, firstName: "No", lastName: `Body${i}` }))] }];
     if (path === "/finder/ratings-courses.json") return [200, { professors: Object.fromEntries(people.map(([s, n], i) => [i + 1, { [`${s}${2000 + n}`]: 3 }])) }];
     const s = /grades\/(\w+)\.json/.exec(path)[1];
-    return [200, { instructors: Object.fromEntries(people.filter(([x]) => x === s).map(([, n]) => [`pat teacher${s.toLowerCase()}${n}`, { [`${s} ${2000 + n}`]: { counts: [9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0], sections: 1, coTaught: 0 } }])) }];
+    return [200, { instructors: Object.fromEntries(people.filter(([x]) => x === s).map(([, n]) => [`pat teacher${s.toLowerCase()}${n}`, { [`${s} ${2000 + n}`]: { counts: osu.counts, sections: 1, coTaught: 0 } }])) }];
   }
   if (osu.down) return [503, "down"];
   if (osu.garbage) return [200, "<html>Scheduled maintenance</html>"];
@@ -181,6 +181,9 @@ test("keeps old data when class times or prereqs go blank", async () => {
   await keepsOld(/class times fell/);
   osu.bend = (code, r) => { r.course.description = ""; };
   await keepsOld(/classes with prereqs fell/);
+});
+test("keeps old grades when the counts aren't numbers", async () => {
+  for (const odd of ["9", null, -1]) { osu.counts = [9, 9, 0, 0, 0, 0, 0, 0, 0, 0, odd]; await keepsOld(/grade format changed/); }
 });
 test("a real drop goes through with force", async () => {
   osu.posted[1272] = 75;

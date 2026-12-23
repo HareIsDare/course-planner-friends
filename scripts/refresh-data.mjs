@@ -421,7 +421,7 @@ async function buildGrades(src, terms) {
     const all = new Map();
     for (const person of Object.values(records)) for (const [code, row] of Object.entries(person)) {
       if (!want.has(code)) continue;
-      if (row.counts?.length !== 11) throw new Error(`Finder's grade format changed at ${code}`);
+      if (row.counts?.length !== 11 || !row.counts.every((n) => Number.isInteger(n) && n >= 0)) throw new Error(`Finder's grade format changed at ${code}`);
       if (!all.has(code)) all.set(code, Array(11).fill(0));
       row.counts.forEach((n, i) => { all.get(code)[i] += n; });
     }
