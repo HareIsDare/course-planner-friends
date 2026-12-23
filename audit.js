@@ -4,6 +4,8 @@ window.AUDIT_READER = (() => {
   class AuditError extends Error {}
 
   // ---------- PDF text ----------
+  // A plan made from only some of the pages would be missing requirements.
+  const DAMAGED = "Part of that PDF is missing or damaged. Save it again straight from OSU's degree audit page, then try that one.";
   const latin = new TextDecoder("latin1");
   async function inflate(bytes) {
     const out = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")));
@@ -18,6 +20,7 @@ window.AUDIT_READER = (() => {
       const from = at.get(String(id));
       if (from === undefined) return "";
       const ends = [text.indexOf("endobj", from), text.indexOf("stream", from)].filter((i) => i >= 0);
+      if (!ends.length) throw new AuditError(DAMAGED);
       return text.slice(from, Math.min(...ends));
     };
     const stream = async (id) => {
@@ -31,6 +34,7 @@ window.AUDIT_READER = (() => {
       const linked = /\/Length\s+(\d+)\s+\d+\s+R/.exec(dict);
       const size = Number(linked ? head(linked[1]).trim() : direct?.[1]);
       const to = size ? from + size : text.indexOf("endstream", from);
+      if (to > bytes.length) throw new AuditError(DAMAGED);
       const raw = bytes.subarray(from, to);
       if (!/\/Filter/.test(dict)) return latin.decode(raw);
       if (!/FlateDecode/.test(dict)) return "";
@@ -101,6 +105,7 @@ window.AUDIT_READER = (() => {
     const walk = (id, seen) => {
       if (seen.has(id)) return;
       seen.add(id);
+      if (!pdf.at.has(id)) throw new AuditError(DAMAGED);
       const dict = pdf.head(id);
       const kids = /\/Kids\s*\[([^\]]*)\]/.exec(dict);
       if (kids) for (const k of kids[1].matchAll(/(\d+)\s+\d+\s+R/g)) walk(k[1], seen);
@@ -123,7 +128,10 @@ window.AUDIT_READER = (() => {
       }
       const parts = /\/Contents\s*\[([^\]]*)\]/.exec(dict)?.[1] ?? /\/Contents\s+(\d+\s+\d+\s+R)/.exec(dict)?.[1] ?? "";
       let content = "";
-      for (const p of parts.matchAll(/(\d+)\s+\d+\s+R/g)) content += `${await pdf.stream(p[1])}\n`;
+      for (const p of parts.matchAll(/(\d+)\s+\d+\s+R/g)) {
+        if (!pdf.at.has(p[1])) throw new AuditError(DAMAGED);
+        content += `${await pdf.stream(p[1])}\n`;
+      }
       out.push(readPage(content, fonts));
     }
     return out;

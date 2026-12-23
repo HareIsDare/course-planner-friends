@@ -48,3 +48,40 @@ test("times still clash when OSU leaves out the dates", () => {
   assert.equal(clash({ from: "2027-01-11", to: "2027-04-26" }), 1);
   assert.equal(clash({}), 1);
 });
+
+// A small audit laid out like OSU's: text, where it sits across the page, and its size. Each line is [text, term, grade] or a heading.
+const HEAD = "Mechanical Engineering - MECHENG-BSME - BSME";
+function pdf(pages) {
+  const objects = [];
+  const draw = (lines) => {
+    let y = 760;
+    const out = [];
+    const put = (x, size, text) => { for (const w of text.split(" ")) { out.push(`BT /F1 ${size} Tf 1 0 0 1 ${x} ${y} Tm (${w.replace(/[()]/g, "\\$&")}) Tj ET`); x += w.length * 4 + 3; } };
+    for (const l of lines) {
+      if (typeof l === "string") put(44, l.startsWith("# ") ? 13 : 9, l.replace("# ", ""));
+      else { put(l[3] ?? 45, 9, l[0]); if (l[1]) put(455, 9, l[1]); if (l[2]) put(523, 9, l[2]); }
+      y -= 20;
+    }
+    return out.join("\n");
+  };
+  const kids = pages.map((_, i) => 3 + i * 2);
+  objects.push("<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`);
+  for (const [i, lines] of pages.entries()) {
+    const text = draw(lines);
+    objects.push(`<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 99 0 R >> >> /Contents ${4 + i * 2} 0 R >>`, `<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
+  }
+  return `%PDF-1.4\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join("")}trailer\n<< /Root 1 0 R >>\n%%EOF\n`;
+}
+const readAudit = (text) => { const bytes = new TextEncoder().encode(text); return load().AUDIT_READER.read({ name: "audit.pdf", size: bytes.length, arrayBuffer: async () => bytes.buffer }); };
+const FIRST = [HEAD, "# Mechanical Engineering - BSME", ["MATH 1151 Calculus I (5 hours)", "Autumn '25", "B+"], "MECHENG 3260 Mechanical Systems (3 hours) remaining"];
+const SECOND = ["# General Education Requirements", "Theme: Citizenship for a Diverse World (Courses: (1 remaining))"];
+
+test("an audit with a page missing is turned away, not half read", async () => {
+  const whole = pdf([FIRST, SECOND]);
+  const { audit } = await readAudit(whole);
+  assert.deepEqual([audit.courses.length, audit.needs.length, audit.ge.join()], [1, 1, "ge-citizen"]);
+  const damaged = { message: /missing or damaged/ };
+  await assert.rejects(readAudit(whole.replace(/5 0 obj[\s\S]*?endobj\n/, "")), damaged, "no second page");
+  await assert.rejects(readAudit(whole.replace(/6 0 obj[\s\S]*?endobj\n/, "")), damaged, "no words for the second page");
+  for (const part of ["5 0 obj", "/Contents 6", "6 0 obj", "Citizenship"]) await assert.rejects(readAudit(whole.slice(0, whole.indexOf(part))), damaged, `cut off at ${part}`);
+});
