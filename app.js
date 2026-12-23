@@ -34,18 +34,22 @@
   }
 
   // An uploaded audit comes first. Without one, the planner uses the private files in the data folder, if they're there.
-  const SAVED = read(KEYS.audit);
+  // Old or damaged saved data is cleaned as it is read, so it can't keep the page from opening.
+  const texts = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const readPicks = (v) => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([t, list]) => [t, texts(list)])) : null);
+  const kept = read(KEYS.audit);
+  const SAVED = Array.isArray(kept?.audit?.courses) && kept.audit.courses.every((c) => typeof c?.code === "string") ? kept : null;
   const OWN = !VISITOR && Boolean(window.MY_AUDIT);
   const AUDIT = SAVED?.audit ?? (OWN ? window.MY_AUDIT : { courses: [] });
   // Other majors use extra class lists, which load before anything is worked out.
   // So do schedules with a class from one of those lists.
-  const ELSEWHERE = Object.entries(read(KEYS.state)?.picks ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]));
+  const ELSEWHERE = Object.entries(readPicks(read(KEYS.state)?.picks) ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]));
   if ((AUDIT.needs || ELSEWHERE) && !D.hasSubjects()) { D.loadSubjects().then(start); return; }
   const NEW = !SAVED && !OWN;
   const GRADES = SAVED ? SAVED.grades ?? null : OWN ? window.MY_GRADES ?? null : null;
-  const marked = read(KEYS.marked) ?? [];
+  const marked = texts(read(KEYS.marked));
   // The specialization chosen here. Empty means the one on the audit, if it has one.
-  const TRACK = read(KEYS.track) ?? "";
+  const TRACK = texts([read(KEYS.track)])[0] ?? "";
   const PACE = cleanPace(read(KEYS.pace));
   const PLAN = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK, pace: PACE });
   const REQ = { ...window.REQUIREMENTS, cseElectiveExclude: window.REQUIREMENTS.cseElectiveExclude.filter((c) => !(PLAN.spec?.requires ?? []).includes(c) || PLAN.left.some((r) => !r.kind && r.options.includes(c))), requirements: PLAN.requirements, prereqs: PLAN.prereqs, degreeHours: PLAN.degreeHours, left: PLAN.left, done: PLAN.done, draftPicks: PLAN.picks, planTerms: PLAN.terms };
@@ -71,10 +75,11 @@
       if (!v) continue;
       let term = v.term;
       if ((saved.away ?? "") !== awayKey) term = saved.away ? (AWAY[term] ? free.find((c) => c > term) ?? term : term) : moved(term);
-      const taken = v.course && (PLAN.have.has(v.course) || PLAN.now.has(v.course));
-      base.slots[id] = { course: taken ? null : v.course ?? null, term: REQ.planTerms.some((t) => t.code === term) ? term : base.slots[id].term };
+      const course = texts([v.course])[0] ?? null;
+      const taken = course && (PLAN.have.has(course) || PLAN.now.has(course));
+      base.slots[id] = { course: taken ? null : course, term: REQ.planTerms.some((t) => t.code === term) ? term : base.slots[id].term };
     }
-    base.picks = saved.picks ?? base.picks;
+    base.picks = readPicks(saved.picks) ?? base.picks;
     return base;
   }
   let state = loadState();
@@ -1237,7 +1242,8 @@
   // Ohio State's scale. Transfer (K), satisfactory (S), exam (EM) and replaced (#) grades aren't on it, so they're left out.
   const POINTS = { "A": 4, "A-": 3.7, "B+": 3.3, "B": 3, "B-": 2.7, "C+": 2.3, "C": 2, "C-": 1.7, "D+": 1.3, "D": 1, "E": 0 };
   let gpa = { expect: {}, goal: "" };
-  gpa = { ...gpa, ...read(KEYS.gpa) };
+  const keptGpa = read(KEYS.gpa);
+  gpa = { expect: { ...keptGpa?.expect }, goal: texts([keptGpa?.goal])[0] ?? "" };
   const saveGpa = () => { try { localStorage.setItem(KEYS.gpa, JSON.stringify(gpa)); } catch { /* It still works until the page closes. */ } };
   const tally = (rows) => rows.filter((r) => r.grade in POINTS).reduce((t, r) => ({ hours: t.hours + r.hours, sum: t.sum + r.hours * POINTS[r.grade] }), { hours: 0, sum: 0 });
   // Ohio State cuts GPAs to three decimals without rounding up.
