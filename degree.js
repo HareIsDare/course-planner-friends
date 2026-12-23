@@ -554,7 +554,7 @@ window.DEGREE = (() => {
         const placed = new Map();
         const plan = {};
         let settled = 0;
-        for (const x of queue.filter((q) => fixed.has(q.s.id))) { const term = fixed.get(x.s.id); plan[x.s.id] = { course: x.course, term }; settled += x.s.hours; if (x.course) { placed.set(x.course, term); placed.set(base(x.course), term); } }
+        for (const x of queue.filter((q) => fixed.has(q.s.id))) { const term = fixed.get(x.s.id); plan[x.s.id] = { course: x.course, term }; settled += x.s.hours; gives(x).forEach((c) => placed.set(c, term)); }
         let count = 0;
         let earned = unlisted + total(courses.filter((c) => c.status === "done"));
         for (const t of free) {

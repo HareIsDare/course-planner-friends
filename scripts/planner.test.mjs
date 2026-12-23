@@ -108,3 +108,13 @@ test("a class with no credit isn't counted as finished", async () => {
   const { audit } = await readAudit(pdf([[...FIRST, "# Unmatched Courses", ["MECHENG 2010 Statics (2 hours)", "Spring '26", "PA"]]]));
   assert.equal(audit.courses.length, 2);
 });
+
+test("classes that need a choice still to be made come after it, in order", () => {
+  const full = (n) => [{ ...section(n, "TR", "9:35 am", "10:55 am"), seats: [40, 40, 0] }];
+  const page = load({
+    "MATH 2255": made("Differential Equations", full("1")), "MATH 2415": made("Ordinary and Partial", full("2")),
+    "PHYSICS 5500": made("Quantum I", full("3"), { prereq: "Prereq: Math 2255 or 2415." }), "PHYSICS 5501": made("Quantum II", full("4"), { prereq: "Prereq: 5500." }),
+  });
+  const { plan } = build(page, other({ needs: [need("Differential Equations", ["MATH 2255", "MATH 2415"]), need("Quantum I", ["PHYSICS 5500"]), need("Quantum II", ["PHYSICS 5501"])] }));
+  assert.deepEqual(Object.values(plan).map((v) => [v.course ?? "Choice", v.term]).sort((a, b) => a[1] - b[1]).map((x) => x.join(" ")), ["Choice 1272", "PHYSICS 5500 1278", "PHYSICS 5501 1282"]);
+});
