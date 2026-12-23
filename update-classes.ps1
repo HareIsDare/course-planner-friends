@@ -228,14 +228,14 @@ foreach ($name in $names) {
     }
     if ($list.Count) { $byTerm[$code] = $list }
   }
-  if ($byTerm.Count -eq 0) { continue }
+  # A subject with no classes still gets an empty file, so the page can tell it from one that didn't load.
   $have["$name.js"] = $true
   $text = ConvertTo-Json ([ordered]@{ subject = $name; terms = $byTerm }) -Depth 12 -Compress
   [IO.File]::WriteAllText((Join-Path $subjectDir "$name.js"), "(window.SUBJECTS ??= []).push($text);`n", (New-Object Text.UTF8Encoding($false)))
 }
 Write-Progress -Activity 'Saving classes for other majors' -Completed
 if ($titles.Count -lt 200) { throw 'OSU returned too few classes, so the lists for other majors may be incomplete. Try again later.' }
-# Subjects with no classes this time are removed, so nothing old is shown.
+# Subjects the planner no longer uses are removed, so nothing old is shown.
 Get-ChildItem $subjectDir -Filter '*.js' | Where-Object { -not $have[$_.Name] } | Remove-Item
 Write-Host "  $($have.Count) subjects, $($titles.Count) courses"
 Write-Host 'Done. Reload the planner to see the changes.'

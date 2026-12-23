@@ -12,7 +12,7 @@ import { currentTerm, inWords, nextTerms, parseSeats, readData, refresh } from "
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUBJECTS = ["CSE", "MATH", "STAT", "ART"];
 const REQ = {
-  fetchSubjects: ["CSE"], majorSubjects: ["CSE", "MATH", "STAT"],
+  fetchSubjects: ["CSE"], majorSubjects: ["CSE", "MATH", "STAT", "DANCE"],
   requirements: [{ options: ["CSE 2000", "MATH 2001"] }],
   themes: ["GEN Theme: Sustainability"], foundations: [{ id: "ge-arts", category: "GEN Foundation: Arts" }],
 };
@@ -59,7 +59,7 @@ function answer(url) {
       : `     ${subject} ${r.course.catalogNumber}            ${s.classNumber} L                 M         0900A       HA0001      ${osu.taken}/40       P.T`)), ""]);
     return [200, osu.seats(subject, `${subject}         ${term} (Some 2027)         updated: ${osu.seatDate}\n\n   class#    (autoenrolls)    enrld/limit/+wait\n\n${lines.join("\n")}`)];
   }
-  const count = osu.posted[q.get("term")] ?? 0;
+  const count = q.get("subject") === "dance" ? 0 : osu.posted[q.get("term")] ?? 0;
   const subject = q.get("subject")?.toUpperCase();
   let list = subject ? rows(subject, count, q.get("term")) : rows("ART", count * 3, q.get("term"));
   if (q.get("q")) list = list.filter((r) => r.course.catalogNumber === q.get("q"));
@@ -122,6 +122,9 @@ test("good data is saved, and the page asks for the new files", async () => {
   assert.deepEqual((await run()).changed, ["classes and seats"]);
   assert.notEqual(await file("index.html"), page);
   assert.match(await file("index.html"), /data\/classes\.js\?v=[0-9a-f]{10}"/);
+});
+test("a subject with no classes gets an empty file, not a missing one", async () => {
+  assert.match(await file("data/subjects/DANCE.js"), /"subject":"DANCE","terms":{}/);
 });
 test("nothing is written when only the date moved", async () => {
   const old = await everything();

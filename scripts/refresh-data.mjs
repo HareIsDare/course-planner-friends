@@ -653,10 +653,10 @@ export async function refresh({ root, src = SOURCES, now = new Date(), only = nu
     const files = {};
     for (const name of REQ.majorSubjects) {
       const byTerm = Object.fromEntries(codes.filter((c) => ordered[c].subjects[name]).map((c) => [c, ordered[c].subjects[name]]));
-      if (Object.keys(byTerm).length) files[`${name}.js`] = subjectFile(name, byTerm);
+      files[`${name}.js`] = subjectFile(name, byTerm);
     }
     for (const [file, text] of Object.entries(files)) await save(join(dir, file), text);
-    // Subjects with no classes this time are removed, so nothing old is shown.
+    // Subjects with no classes keep an empty file, so the page can tell them from one that didn't load.
     for (const file of await readdir(dir)) if (file.endsWith(".js") && !files[file]) await rm(join(dir, file));
     // When any semester kept its old data, the page keeps the old date too.
     const fetched = codes.some((c) => ordered[c] === old.terms[c]) ? old.fetched : `${now.toISOString().slice(0, 19)}Z`;
