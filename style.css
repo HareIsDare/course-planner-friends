@@ -377,5 +377,5 @@ fieldset.changes { border: 0; margin: 0; min-width: 0; } .changes legend { float
 .fb-fill { background: var(--sunk); border-radius: 12px; padding: 8px 16px 14px; display: grid; gap: 8px; font-size: 15px; } .fb-fill .check { min-height: 44px; font-size: 16px; cursor: pointer; } .fb-fill p { color: var(--soft); }
 .fb-fill dl { margin: 0; display: grid; gap: 4px; } .fb-fill dl > div { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 0 12px; } .fb-fill dt { color: var(--soft); } .fb-fill dd { margin: 0; font-weight: 700; }
 .fb-go { display: grid; justify-items: start; gap: 6px; } .fb-go p { font-size: 14.5px; color: var(--soft); } .fb-go p b { color: var(--ink); }
-.fb-go .btn.main { justify-content: center; width: 100%; min-height: 50px; font-size: 17px; color: #fff; }
+.fb-go .btn.main { justify-content: center; width: 100%; min-height: 50px; font-size: 17px; color: #fff; } .fb-go .linkbtn { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; margin-top: 4px; }
 @media (max-width: 600px) { .fb-in { padding: 18px 16px 20px; gap: 14px; } .fb-top h2 { font-size: 26px; } .feedback fieldset { grid-template-columns: minmax(0, 1fr); } .feedback fieldset label { min-height: 46px; } .fb-fill dl { gap: 8px; } .fb-fill dl > div { grid-template-columns: minmax(0, 1fr); } }

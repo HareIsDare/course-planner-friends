@@ -1,7 +1,15 @@
-// The Feedback box. It never sends anything: it only builds a link to GitHub, and the person clicks it.
+// The Feedback box. It never sends anything: it only builds links to other sites, and the person clicks one.
 // It must never read the audit, the plan, saved data or error messages.
 
+// ---------- Settings: the Google Form ----------
+// Leave formUrl empty until the form exists. While anything here is missing, the box only offers GitHub.
+// To fill it in: open the form, choose "Get pre-filled link", answer the four questions named below and copy the link.
+//   formUrl: everything before the "?", ending in /viewform
+//   fields:  the entry.123456 name of each question
+//   kinds:   the two choices in the form's first question, spelled exactly the same
 window.FEEDBACK_SETTINGS = {
+  formUrl: "",
+  fields: { kind: "", screen: "", version: "", device: "" },
   kinds: { bug: "Report a Bug", idea: "Suggest a Fix or Idea" },
   issueUrl: "https://github.com/HareIsDare/course-planner-friends/issues/new",
 };
@@ -12,6 +20,7 @@ window.FEEDBACK_SETTINGS = {
   const VERSION = /[?&]v=(\d+)/.exec(document.currentScript?.src ?? "")?.[1] ?? "Not known";
   const SCREENS = { start: "Start Page", left: "What I Need", schedule: "Schedule", plan: "Semester Plan", classes: "My Classes", audit: "Your Audit", privacy: "Privacy and Storage" };
   const LABELS = { kind: "Type", screen: "Planner Screen", version: "Planner Version", device: "Browser and Window Size" };
+  const formReady = /^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/viewform$/.test(SET.formUrl) && Object.keys(LABELS).every((k) => /^entry\.\d+$/.test(SET.fields[k]));
 
   function device() {
     const ua = navigator.userAgent;
@@ -21,6 +30,14 @@ window.FEEDBACK_SETTINGS = {
     return `${browser ? `${browser} ${number}` : "Another browser"}${system ? ` on ${system}` : ""}, ${innerWidth} by ${innerHeight} window`;
   }
 
+  function formLink(details) {
+    const url = new URL(SET.formUrl);
+    if (details) {
+      url.searchParams.set("usp", "pp_url");
+      for (const k of Object.keys(LABELS)) url.searchParams.set(SET.fields[k], details[k]);
+    }
+    return url.href;
+  }
   function issueLink(details, kind) {
     const url = new URL(SET.issueUrl);
     if (details) {
@@ -32,6 +49,7 @@ window.FEEDBACK_SETTINGS = {
 
   const box = document.getElementById("feedback");
   const part = (name) => box.querySelector(`[data-part="${name}"]`);
+  const form = part("form");
   const issue = part("issue");
   let screen = "start";
   let size = "";
@@ -47,8 +65,14 @@ window.FEEDBACK_SETTINGS = {
     }));
     part("details").hidden = !include;
     part("nothing").hidden = include;
+    if (formReady) form.href = formLink(include ? details : null);
     issue.href = issueLink(include ? details : null, kind);
   }
+
+  form.hidden = !formReady;
+  part("form-note").hidden = !formReady;
+  issue.className = formReady ? "linkbtn" : "btn main";
+  part("issue-name").textContent = formReady ? "Use GitHub Instead (Public)" : "Continue on GitHub (Public)";
 
   document.getElementById("feedback-open").addEventListener("click", () => {
     const now = document.body.dataset.screen;
