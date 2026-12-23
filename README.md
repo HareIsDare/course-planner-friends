@@ -59,7 +59,11 @@ On your own computer, run `node scripts/refresh-data.mjs`, or double-click `Upda
 
 ## Report a problem
 
-Open an issue and say what you expected and what you saw. **Don't post your audit**, or a screenshot that shows your name, student ID or grades. Anyone can see issues here.
+Click **Feedback** at the top of any page in the planner. You can report a bug or suggest a fix or idea. It opens a new tab on another site, where you write your message and submit it. You can also [open an issue](https://github.com/HareIsDare/course-planner-friends/issues/new) here, which needs a free GitHub account.
+
+The Feedback box fills in four details: the type, the planner screen, the planner's version, and your browser and window size. It shows them first, and you can leave them out. Nothing from your audit or plan is ever included, and the planner itself still sends nothing.
+
+**Don't send your audit**, or a screenshot that shows your name, student ID or grades. Anyone can see issues here.
 
 ## Where the information comes from
 
