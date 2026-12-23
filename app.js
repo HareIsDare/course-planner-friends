@@ -1602,8 +1602,23 @@
 
   const VIEWS = { left: viewLeft, schedule: viewSchedule, plan: viewPlan, classes: viewClasses, audit: viewAudit, privacy: viewPrivacy };
   const tab = () => (location.hash === "#privacy" ? "privacy" : NEW ? "audit" : VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "left");
+  // Redrawing replaces every button, so keyboard focus goes back to the same spot, or to the page if that spot is gone.
+  function focusSpot(same) {
+    const el = document.activeElement;
+    if (el === app || !app.contains(el)) return null;
+    const path = [];
+    for (let e = el; e !== app; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e));
+    return () => {
+      const to = same ? path.reduce((e, i) => e?.children[i], app) : null;
+      if (to?.tagName === el.tagName) to.focus({ preventScroll: true });
+      if (!app.contains(document.activeElement)) app.focus({ preventScroll: true });
+    };
+  }
+  let shown = "";
   function render(focusId) {
     const t = tab();
+    const refocus = focusId ? null : focusSpot(t === shown);
+    shown = t;
     document.body.dataset.screen = NEW && t === "audit" ? "start" : t; // The Feedback box names the screen.
     const keep = focusId ? document.getElementById(focusId) : null;
     const caret = keep?.type === "search" ? keep.selectionStart : null;
@@ -1614,10 +1629,11 @@
       el?.focus({ preventScroll: true });
       if (caret !== null) el?.setSelectionRange(caret, caret);
     }
+    refocus?.();
   }
   addEventListener("hashchange", () => {
     render();
-    if (ui.toDetail && tab() === "left") document.getElementById("detail").scrollIntoView({ block: "start" });
+    if (ui.toDetail && tab() === "left") { document.getElementById("detail").scrollIntoView({ block: "start" }); document.querySelector("#detail h2")?.focus({ preventScroll: true }); }
     else if (ui.toSpec && tab() === "audit") { document.getElementById("spec")?.scrollIntoView({ block: "start" }); document.querySelector("#spec h2")?.focus({ preventScroll: true }); }
     else scrollTo(0, 0);
     ui.toDetail = ui.toSpec = false;
