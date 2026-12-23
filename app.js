@@ -284,8 +284,10 @@
   const isIdea = (s) => PLAN.filled.includes(s.id) && state.slots[s.id].course === PLAN.plan[s.id].course;
 
   // ---------- Schedule ----------
+  // A class planned in another semester keeps its old time saved, but it doesn't show here.
   function picked(term) {
-    return (state.picks[term] ?? []).map((p) => {
+    const elsewhere = (key) => { const at = SLOTS.map((s) => state.slots[s.id]).filter((v) => sameClass(v.course, key)); return at.length > 0 && at.every((v) => v.term !== term); };
+    return (state.picks[term] ?? []).filter((p) => !elsewhere(p.split("|")[0])).map((p) => {
       const [key, id] = p.split("|");
       const c = courseAt(key, term);
       const s = c?.sections.find((x) => x.id === id);
@@ -583,7 +585,7 @@
 
   // ---------- What I need ----------
   function sectionRow(key, c, s, reqId, child, hasKids) {
-    const on = (state.picks[ui.term] ?? []).includes(`${key}|${s.id}`);
+    const on = picked(ui.term).some((p) => p.key === key && p.s?.id === s.id);
     const times = realMeetings(s);
     const clash = !on && picked(ui.term).find((p) => p.s && p.key !== key && overlaps(p.s, s));
     const session = s.session && s.session !== "Regular Academic Term" ? `, ${s.session}` : "";
