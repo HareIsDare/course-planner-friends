@@ -1242,8 +1242,8 @@
   // Ohio State's scale. Transfer (K), satisfactory (S), exam (EM) and replaced (#) grades aren't on it, so they're left out.
   const POINTS = { "A": 4, "A-": 3.7, "B+": 3.3, "B": 3, "B-": 2.7, "C+": 2.3, "C": 2, "C-": 1.7, "D+": 1.3, "D": 1, "E": 0 };
   let gpa = { expect: {}, goal: "" };
-  const keptGpa = read(KEYS.gpa);
-  gpa = { expect: { ...keptGpa?.expect }, goal: texts([keptGpa?.goal])[0] ?? "" };
+  const loadGpa = () => { const g = read(KEYS.gpa); gpa = { expect: { ...g?.expect }, goal: texts([g?.goal])[0] ?? "" }; };
+  loadGpa();
   const saveGpa = () => { try { localStorage.setItem(KEYS.gpa, JSON.stringify(gpa)); } catch { /* It still works until the page closes. */ } };
   const tally = (rows) => rows.filter((r) => r.grade in POINTS).reduce((t, r) => ({ hours: t.hours + r.hours, sum: t.sum + r.hours * POINTS[r.grade] }), { hours: 0, sum: 0 });
   // Ohio State cuts GPAs to three decimals without rounding up.
@@ -1649,6 +1649,12 @@
     }
     refocus?.();
   }
+  // Another tab changed the plan. Show that here too, so this tab can't save an old copy over it.
+  addEventListener("storage", (e) => {
+    if (e.key === KEYS.state && e.newValue) { state = loadState(); render(); }
+    else if (e.key === KEYS.gpa && e.newValue) { loadGpa(); render(); }
+    else if (e.key === null || (e.key !== KEYS.grades && Object.values(KEYS).includes(e.key))) location.reload();
+  });
   addEventListener("hashchange", () => {
     render();
     if (ui.toDetail && tab() === "left") { document.getElementById("detail").scrollIntoView({ block: "start" }); document.querySelector("#detail h2")?.focus({ preventScroll: true }); }
