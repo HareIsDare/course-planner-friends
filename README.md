@@ -48,7 +48,7 @@ The planner is built mainly for computer science, math, physics and engineering 
 
 A [GitHub Action](.github/workflows/refresh-data.yml) runs every morning, after Ohio State rebuilds its seat lists. It needs no server, keys or passwords.
 
-1. It finds the semesters Ohio State has posted. When a new one has enough classes, the planner moves to it. When one starts, the planner moves on to the next.
+1. It finds the semesters Ohio State has posted. When a new one has enough classes, the planner moves to it. When one starts, the planner moves on to the next. Summer is skipped unless the student chose summer classes or planned some.
 2. It gets classes, seats, past grades and teacher pages, one request at a time.
 3. It checks the new data. If a source is down, or too many classes or seats are suddenly gone, the old data stays and the run shows as failed.
 4. It saves the new files only if something changed, then checks that the live site has them.
