@@ -323,7 +323,7 @@
   }
   function overlaps(a, b) {
     return realMeetings(a).some((m) => realMeetings(b).some((n) =>
-      [...m.days].some((d) => n.days.includes(d)) && minutes(m.start) < minutes(n.end) && minutes(n.start) < minutes(m.end) && m.from <= n.to && n.from <= m.to));
+      [...m.days].some((d) => n.days.includes(d)) && minutes(m.start) < minutes(n.end) && minutes(n.start) < minutes(m.end) && !(m.from > n.to || n.from > m.to)));
   }
   function clashes(list) {
     const out = [];

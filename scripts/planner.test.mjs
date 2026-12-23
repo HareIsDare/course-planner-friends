@@ -41,3 +41,10 @@ test("a class can count for the major and for the General Education part the aud
   // Without the audit saying so, a class never counts twice.
   assert.ok(build(load(), { courses: [took("PHILOS 2338", 4)] }).left.some((r) => r.id === "ge-citizen"));
 });
+
+test("times still clash when OSU leaves out the dates", () => {
+  const clash = (dates) => build(load({ "CSE 5001": made("One", [section("1", "MWF", "9:10 am", "10:05 am", dates)]), "CSE 5002": made("Two", [section("2", "MWF", "9:10 am", "10:05 am", dates)]) }),
+    other({ needs: [need("One", ["CSE 5001"]), need("Two", ["CSE 5002"])] })).picks[1272].length;
+  assert.equal(clash({ from: "2027-01-11", to: "2027-04-26" }), 1);
+  assert.equal(clash({}), 1);
+});

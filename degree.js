@@ -33,7 +33,7 @@ window.DEGREE = (() => {
     if (!clocks.has(s)) clocks.set(s, times(s).map((m) => ({ days: [...m.days], a: minutes(m.start), b: minutes(m.end), from: m.from, to: m.to })));
     return clocks.get(s);
   };
-  const overlaps = (a, b) => clock(a).some((m) => clock(b).some((n) => m.a < n.b && n.a < m.b && m.days.some((d) => n.days.includes(d)) && m.from <= n.to && n.from <= m.to));
+  const overlaps = (a, b) => clock(a).some((m) => clock(b).some((n) => m.a < n.b && n.a < m.b && m.days.some((d) => n.days.includes(d)) && !(m.from > n.to || n.from > m.to)));
   const isOpen = (s) => Boolean(s.seats && s.seats[0] < s.seats[1]);
 
   // Some lectures and labs name each other in OSU's list. The lecture leads, so its labs sit under it.
