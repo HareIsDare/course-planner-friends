@@ -1430,7 +1430,7 @@
 
   // A kept plan only makes sense when the new audit is for the same major.
   const sameMajor = (audit) => Boolean(audit.needs) === PLAN.byAudit && !STALE && (!audit.needs || audit.program === AUDIT.program);
-  const planned = () => Boolean(localStorage.getItem(KEYS.state) || marked.length) && !AUDIT.sample;
+  const planned = () => Boolean(read(KEYS.state) || marked.length) && !AUDIT.sample;
   function store(result, keepPlan) {
     const strip = (list) => list.map(({ grade, ...c }) => c);
     const audit = { ...result.audit };
