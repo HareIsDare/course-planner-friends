@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { currentTerm, nextTerms, parseSeats, readData, refresh } from "./refresh-data.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -184,6 +185,32 @@ test("works out the semesters when OSU's list is down", async () => {
 test("says so when the newest data is for a semester that's over", async () => {
   osu.seatDate = "01-Sep-2027";
   assert.match((await run(new Date("2027-09-05T12:00:00Z"))).problems.join(), /Spring 2027, which is over/);
+});
+
+// The page itself, with a made-up audit that has a requirement with no class named, like many physics audits do.
+test("the planner still makes a plan when a class is unfinished", async () => {
+  const code = await Promise.all(["data/requirements.js", "degree.js"].map((f) => readFile(join(REPO, f), "utf8")));
+  const { courses } = (await classes()).terms[1272];
+  const plan = (change) => {
+    const all = structuredClone(courses);
+    all["CSE 2007"].title = "Quantum Mechanics";
+    change(all["CSE 2005"], all);
+    const page = vm.createContext({ console });
+    page.window = page;
+    page.CLASSES = { terms: { 1272: { name: "Spring 2027", courses: all } } };
+    for (const c of code) vm.runInContext(c, page);
+    const need = { group: "Major", name: "Quantum Mechanics", path: "Major > Quantum Mechanics", n: 1, codes: [], ranges: [] };
+    const audit = { program: "Physics", courses: [], needs: [need, { ...need, name: "CSE 2005", codes: ["CSE 2005"] }], met: [], ge: ["ge-arts"], geDone: [] };
+    return page.DEGREE.build(page.REQUIREMENTS, page.CLASSES, audit).left.filter((r) => r.need).map((r) => [r.options.join(), r.hours, r.slots.length].join(" "));
+  };
+  const usual = plan(() => {});
+  assert.deepEqual([...usual], ["CSE 2007 3 1", "CSE 2005 3 1"]);
+  const spoiled = {
+    title: (c) => delete c.title, hours: (c) => { delete c.min; delete c.max; }, type: (c) => c.sections.forEach((s) => delete s.type),
+    sections: (c) => delete c.sections, meetings: (c) => c.sections.forEach((s) => { delete s.meetings; delete s.teachers; delete s.auto; }),
+    everything: (c, all) => { all["CSE 2005"] = {}; }, nothing: (c, all) => { all["CSE 2005"] = null; },
+  };
+  for (const [what, change] of Object.entries(spoiled)) assert.deepEqual([...plan(change)], [...usual], `missing ${what}`);
 });
 
 test("semester codes", () => {

@@ -104,7 +104,7 @@
   const plural = (n, word, end = "s") => `${n} ${word}${n === 1 ? "" : end}`;
   const termName = (code) => DATA.terms[code]?.name ?? REQ.planTerms.find((t) => t.code === code)?.name ?? code;
   const courseAt = (key, term) => DATA.terms[term]?.courses[key];
-  const hoursOf = (c) => (c.min === c.max ? plural(c.max, "Hour") : `${c.min} to ${c.max} Hours`);
+  const hoursOf = (c) => (c.max === null ? "Hours Not Listed" : c.min === c.max ? plural(c.max, "Hour") : `${c.min} to ${c.max} Hours`);
   const isOpen = (s) => Boolean(s.seats && s.seats[0] < s.seats[1]);
   const isOnline = (s) => s.mode === "Distance Learning";
   const onlyOnline = () => ui.filter === "online" || ui.online;
@@ -266,7 +266,7 @@
     const v = state.slots[s.id];
     if (!v.course) return s.hours;
     const c = courseAt(v.course, v.term) ?? termCodes.map((t) => courseAt(v.course, t) ?? courseAt(keysFor(v.course, t)[0], t)).find(Boolean);
-    return c ? c.max : s.hours;
+    return c?.max ?? s.hours;
   }
 
   // Classes the planner chose by itself to fill the coming semester. Any of them can be swapped.
@@ -623,7 +623,7 @@
       h("div", { class: "course-head" },
         h("div", { class: "course-name" },
           h("h3", null, classLink(key, ui.term)),
-          c ? h("p", null, c.title) : null,
+          c?.title ? h("p", null, c.title) : null,
           h("div", { class: "chips" },
             slot ? chip(`In Your Plan: ${termName(state.slots[slot.id].term)}`, "solid") : null,
             slot && isIdea(slot) ? chip("Suggested", "tint") : null,
@@ -1046,7 +1046,7 @@
           return h("article", { class: "card pick" },
             h("div", { class: `pick-top ${tint[k]}` }, h("h3", null, classLink(k, ui.term)), h("span", null, c ? hoursOf(c) : "")),
             h("div", { class: "pick-body" },
-              c ? h("h4", null, c.title) : null,
+              c?.title ? h("h4", null, c.title) : null,
               list.filter((p) => p.key === k).map((p) => p.s
                 ? h("div", { class: "pick-sec" },
                     realMeetings(p.s).length ? realMeetings(p.s).map((m) => h("div", { class: "pick-time" }, dayDots(m.days), h("b", null, shortTime(m)))) : h("div", { class: "pick-time" }, h("b", null, "Online, Any Time")),
@@ -1249,7 +1249,7 @@
     const past = [...COURSES.filter((c) => c.status === "done"), ...(GRADES.repeated ?? [])];
     const groups = [
       { name: "Taking Now", rows: COURSES.filter((c) => c.status !== "done") },
-      { name: `Planned for ${termName(ui.term)}`, rows: [...new Set(picked(ui.term).filter((p) => p.s).map((p) => p.key))].map((k) => ({ code: k, title: courseAt(k, ui.term).title, hours: courseAt(k, ui.term).max })) },
+      { name: `Planned for ${termName(ui.term)}`, rows: [...new Set(picked(ui.term).filter((p) => p.s).map((p) => p.key))].map((k) => ({ code: k, title: courseAt(k, ui.term).title, hours: courseAt(k, ui.term).max ?? 0 })) },
     ].map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, grade: gpa.expect[r.code] })) }));
     const ahead = groups.flatMap((g) => g.rows);
     const now = tally(past);
@@ -1267,7 +1267,7 @@
           g.rows.map((r) => {
             const id = `g-${r.code.replace(/\W/g, "-")}`;
             return h("div", { class: "gpa-row" },
-              h("label", { for: id }, h("b", null, r.code), h("small", null, `${hrs(r.hours)}, ${r.title}`)),
+              h("label", { for: id }, h("b", null, r.code), h("small", null, [hrs(r.hours), r.title].filter(Boolean).join(", "))),
               h("select", { id, onchange: (e) => { gpa.expect[r.code] = e.target.value; saveGpa(); render(id); } },
                 [["", "Not Sure"], ...Object.keys(POINTS).map((x) => [x, x])].map(([v, t]) => h("option", { value: v, selected: v === (r.grade ?? "") }, t))));
           }),

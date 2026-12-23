@@ -40,7 +40,25 @@ window.DEGREE = (() => {
     const byId = new Map(course.sections.map((s) => [s.id, s]));
     for (const s of [...course.sections].sort((a, b) => lead(a) - lead(b))) s.auto = s.auto.filter((id) => !byId.get(id)?.auto.includes(s.id));
   }
-  for (const term of Object.values(window.CLASSES?.terms ?? {})) Object.values(term.courses).forEach(pairUp);
+  // OSU can post a class before its title, hours or section types are filled in. Blank parts get safe values here,
+  // so one unfinished class can't stop the planner. Hours that aren't known stay null and are never guessed.
+  const text = (x) => (typeof x === "string" ? x : "");
+  const items = (x) => (Array.isArray(x) ? x.filter(Boolean) : []);
+  const number = (x) => (Number.isFinite(x) ? x : null);
+  function tidyUp(c) {
+    for (const k of ["title", "about", "prereq"]) c[k] = text(c[k]);
+    for (const k of ["themes", "ge"]) c[k] = items(c[k]);
+    c.min = number(c.min) ?? number(c.max);
+    c.max = number(c.max) ?? c.min;
+    c.sections = items(c.sections).filter((s) => s.id);
+    for (const s of c.sections) {
+      s.type = text(s.type) || "Section";
+      for (const k of ["auto", "teachers", "meetings"]) s[k] = items(s[k]);
+      for (const m of s.meetings) if (minutes(m.end) === null) m.start = null;
+    }
+    pairUp(c);
+  }
+  for (const term of Object.values(window.CLASSES?.terms ?? {})) for (const [key, c] of Object.entries(term.courses)) if (c) tidyUp(c); else delete term.courses[key];
 
   // Majors other than CSE need more class lists, so those files only load for the students who use them.
   let loading = null;
@@ -56,7 +74,7 @@ window.DEGREE = (() => {
       for (const file of window.SUBJECTS ?? []) {
         for (const [term, list] of Object.entries(file.terms)) {
           const courses = window.CLASSES.terms[term]?.courses;
-          if (courses) for (const [key, c] of Object.entries(list)) if (!courses[key]) { pairUp(c); courses[key] = c; }
+          if (courses) for (const [key, c] of Object.entries(list)) if (c && !courses[key]) { tidyUp(c); courses[key] = c; }
         }
       }
       loaded = true;
@@ -182,10 +200,10 @@ window.DEGREE = (() => {
       const x = page ? { ...need, codes: page.options, ranges: (page.ranges ?? []).map(([subject, from, to]) => ({ subject, from, to })) } : need;
       let options = [...new Set(x.codes.map(listed))];
       // With no class named, a class with exactly the same title is the one it means.
-      if (!options.length && !x.ranges.length && x.n === 1) options = [...new Set(keys.filter((k) => letters(all[k].title) === letters(x.name) && !/H$/.test(k)).map(base))];
+      if (!options.length && !x.ranges.length && x.n === 1) options = [...new Set(keys.filter((k) => all[k].title && letters(all[k].title) === letters(x.name) && !/H$/.test(k)).map(base))];
       const single = x.n === 1 && options.length === 1 && !x.ranges.length;
       const enough = options.length > x.n || x.ranges.length > 0;
-      const name = /^[A-Z&]+ \d{4}\S*$/.test(x.name) && info(listed(x.name)) ? info(listed(x.name)).title : x.name;
+      const name = (/^[A-Z&]+ \d{4}\S*$/.test(x.name) && info(listed(x.name))?.title) || x.name;
       const said = Number(/(\d+) (?:credit )?hours/i.exec(x.path?.split(" > ").pop() ?? "")?.[1] ?? 0) / x.n;
       const each = x.hours ?? page?.hours ?? (said >= 1 && said <= 5 ? Math.ceil(said) : undefined) ?? (options.length && options.length < 4 && !x.ranges.length ? options.map((o) => info(o)?.max).find(Boolean) : undefined) ?? 3;
       let id = `n-${slug(x.group)}-${slug(x.name)}`;
@@ -240,7 +258,7 @@ window.DEGREE = (() => {
     const rows = (list) => list.map((p) => { const [key, id] = p.split("|"); return { key, s: all[key].sections.find((x) => x.id === id) }; });
     const hours = (list, onlyOpen) => {
       const r = rows(list);
-      return taking + [...new Set(r.map((x) => x.key))].filter((k) => !onlyOpen || r.every((x) => x.key !== k || isOpen(x.s))).reduce((n, k) => n + all[k].max, 0);
+      return taking + [...new Set(r.map((x) => x.key))].filter((k) => !onlyOpen || r.every((x) => x.key !== k || isOpen(x.s))).reduce((n, k) => n + (all[k].max ?? 3), 0);
     };
     const wording = (c) => c.prereq.replace(/^Prereq(?: or concur)?:\s*/i, "").split(/(?<=\.)\s+(?=[A-Z])/).filter((s) => !/^(Not open|Cross-?listed|This course|Repeatable|Intended|GE (?!foundation))/i.test(s)).join(" ").trim();
     const wrote = !AUDIT.ge?.includes("ge-writing") && ([...have, ...now.keys()].some((c) => /^ENGLISH 1110/.test(c)) || AUDIT.geDone?.includes("ge-writing") || courses.some((c) => c.fills === "ge-writing"));
@@ -256,14 +274,15 @@ window.DEGREE = (() => {
       return year ? earned >= { s: 30, j: 60 }[year[0]] + (/^s[er]/.test(year) ? 60 : 0) : /^(Completion of )?(the )?GE foundation writing/i.test(text) && wrote;
     };
     const ODD = /honors|seminar|research|independent|internship|workshop|topics|co-?op|abroad|thesis|individual|practicum/i;
+    const odd = (c) => !c.title || ODD.test(c.title);
     const civic = queue.find((x) => x.r.overlay)?.r.options ?? [];
     const covered = (r) => r.overlay && codes.some((c) => r.options.includes(base(c)));
     function ways({ s, r }) {
       const fits = (k) => {
         const c = all[k];
         const named = r.options.includes(k) || r.options.includes(base(k));
-        if (r.need || ["hours", undefined].includes(r.kind)) return named || (!ODD.test(c.title) && (r.ranges ?? []).some((x) => k.startsWith(`${x.subject} `) && Number(/\d{4}/.exec(k)) >= x.from && Number(/\d{4}/.exec(k)) <= x.to));
-        if (ODD.test(c.title) || c.max < 3) return false;
+        if (r.need || ["hours", undefined].includes(r.kind)) return named || (!odd(c) && (r.ranges ?? []).some((x) => k.startsWith(`${x.subject} `) && Number(/\d{4}/.exec(k)) >= x.from && Number(/\d{4}/.exec(k)) <= x.to));
+        if (odd(c) || c.max < 3) return false;
         const other = !(r.taken ?? []).some((t) => k.startsWith(`${t.code.split(" ")[0]} `));
         if (r.kind === "ge") return c.ge?.includes(r.id) && c.max <= 5;
         if (r.kind === "citizen") return c.ge?.includes(r.id) && (c.max >= 4 || (Boolean(r.taken?.length) && other));
