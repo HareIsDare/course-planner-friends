@@ -87,7 +87,7 @@ window.FEEDBACK_SETTINGS = {
   // A press that starts and ends on the backdrop closes the box. Dragging out of it doesn't.
   let outside = false;
   box.addEventListener("pointerdown", (e) => { outside = e.target === box; });
-  box.addEventListener("click", (e) => { if (outside && e.target === box) box.close(); });
+  box.addEventListener("click", (e) => { if (outside && e.detail < 2 && e.target === box) box.close(); });
   // Keep Tab inside the box. Radio buttons share one Tab stop, so the checked one is the first.
   box.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
