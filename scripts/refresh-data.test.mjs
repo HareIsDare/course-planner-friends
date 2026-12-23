@@ -19,20 +19,22 @@ const REQ = {
 
 // What the pretend OSU answers. Each test bends one part of it.
 let osu;
-const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class" });
+const healthy = () => ({ list: ["1268", "1272"], posted: { 1268: 100, 1272: 100 }, taken: 10, seatDate: "14-Jan-2027", listDown: false, down: false, garbage: false, noSeats: false, newLayout: false, finderDown: false, title: "Class", bend: () => {} });
 let server;
 let src;
 let root;
 
 const classId = (subject, n, s) => String(10000 + SUBJECTS.indexOf(subject) * 5000 + n * 4 + s);
 function rows(subject, count, term) {
-  return Array.from({ length: count }, (_, n) => ({
+  const list = Array.from({ length: count }, (_, n) => ({
     course: { subject, catalogNumber: String(2000 + n), title: `${osu.title} ${n}`, minUnits: 3, maxUnits: 3, description: "About it.\nPrereq: Math 1151." },
     sections: Array.from({ length: 4 }, (_, s) => ({
       classNumber: classId(subject, n, s), component: "Lecture", instructionMode: "In Person", sessionDescription: "Regular Academic Term", term,
       meetings: [{ monday: true, startTime: "9:00 am", endTime: "9:55 am", buildingDescription: "Hall 1", startDate: "2027-01-11", endDate: "2027-04-26", instructors: [{ displayName: `Pat Teacher${subject}${n}` }] }],
     })),
   }));
+  list.forEach((r) => osu.bend(`${subject} ${r.course.catalogNumber}`, r));
+  return list;
 }
 function answer(url) {
   const { pathname: path, searchParams: q } = new URL(url, "http://x");
@@ -134,6 +136,40 @@ test("keeps old data when many classes vanish", async () => { osu.posted[1272] =
 test("keeps old data when the seat lists are gone", async () => { osu.noSeats = true; await keepsOld(/seat counts fell/); });
 test("keeps old data when the seat lists change layout", async () => { osu.newLayout = true; await keepsOld(/new layout/); });
 test("keeps old data when seats reset to zero", async () => { osu.taken = 0; await keepsOld(/seats taken fell/); });
+test("an unfinished class keeps its last good copy", async () => {
+  const old = (await classes()).terms[1272].courses["CSE 2005"];
+  for (const spoil of [(r) => delete r.course.title, (r) => { delete r.course.minUnits; delete r.course.maxUnits; }, (r) => delete r.sections[1].component]) {
+    osu.taken++;
+    osu.bend = (code, r) => { if (code === "CSE 2005") spoil(r); };
+    const said = [];
+    assert.deepEqual(await run(JAN, { log: (x) => said.push(x) }), { changed: ["classes and seats"], problems: [] });
+    const { courses } = (await classes()).terms[1272];
+    assert.deepEqual(courses["CSE 2005"], old);
+    assert.equal(courses["CSE 2006"].sections[0].seats[0], osu.taken);
+    assert.match(said.join("\n"), /missing details for CSE 2005, so the last good copy was kept/);
+  }
+  assert.match(await file("data/subjects/CSE.js"), /"CSE 2005":{"title":"Class 5"/);
+});
+test("an unfinished new class is left out until it's ready", async () => {
+  osu.posted[1272] = 101;
+  osu.bend = (code, r) => { if (code === "CSE 2100") { delete r.course.title; delete r.course.minUnits; delete r.course.maxUnits; } };
+  const said = [];
+  assert.deepEqual((await run(JAN, { log: (x) => said.push(x) })).problems, []);
+  assert.match(said.join("\n"), /missing details for CSE 2100, so it was left out/);
+  const { courses } = (await classes()).terms[1272];
+  assert.equal(courses["CSE 2100"], undefined);
+  assert.ok(courses["ART 2300"], "other new classes still come in");
+  assert.doesNotMatch(await file("data/subjects/CSE.js"), /CSE 2100/);
+  osu.bend = () => {};
+  await run();
+  assert.equal((await classes()).terms[1272].courses["CSE 2100"].title, "Class 100");
+});
+test("a class worth 0 hours isn't unfinished", async () => {
+  osu.bend = (code, r) => { if (code === "CSE 2005") r.course.minUnits = r.course.maxUnits = 0; };
+  assert.deepEqual((await run()).problems, []);
+  assert.equal((await classes()).terms[1272].courses["CSE 2005"].max, 0);
+});
+test("keeps old data when many classes are unfinished", async () => { osu.bend = (code, r) => { if (/^CSE 200/.test(code)) delete r.course.title; }; await keepsOld(/classes are missing a title/); });
 test("a real drop goes through with force", async () => {
   osu.posted[1272] = 75;
   assert.deepEqual((await run(JAN, { force: true })).problems, []);

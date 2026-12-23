@@ -13,6 +13,7 @@
 //
 // New data is checked before it replaces the old. A semester that looks wrong keeps its old data,
 // and the script exits with an error so the run shows up as failed.
+// A class that OSU hasn't finished filling in keeps its last good copy, or is left out until it's ready.
 
 import { createHash, X509Certificate } from "node:crypto";
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -336,6 +337,21 @@ export function tooSmall(t) {
   const floor = /Summer/.test(t.name) ? FLOOR.summer : FLOOR.regular;
   return Object.keys(floor).filter((k) => m[k] < floor[k]).map((k) => `${k} is ${Math.round(m[k] * 100) / 100}, under ${floor[k]}`);
 }
+// OSU can list a new class before its title and hours are filled in. A class worth 0 hours is fine.
+const unfinished = (c) => !c.title || !Number.isFinite(c.min) || !Number.isFinite(c.max) || !c.sections.length || c.sections.some((s) => !/^\d+$/.test(s.id) || !s.type);
+// Swaps each unfinished class for its last good copy, or leaves it out when there isn't one.
+export function setAside(old, t) {
+  const kept = new Set();
+  const left = new Set();
+  const lists = [[t.courses, old?.courses], ...Object.entries(t.subjects).map(([s, list]) => [list, old?.subjects[s]])];
+  for (const [list, before] of lists) for (const [code, c] of Object.entries(list)) {
+    if (!unfinished(c)) continue;
+    const good = before?.[code];
+    if (good && !unfinished(good)) { list[code] = good; kept.add(code); } else { delete list[code]; left.add(code); }
+  }
+  for (const [s, list] of Object.entries(t.subjects)) if (!Object.keys(list).length) delete t.subjects[s];
+  return { kept: [...kept].sort(byCode), left: [...left].sort(byCode) };
+}
 export function suspicious(old, t) {
   const a = measure(old);
   const b = measure(t);
@@ -349,7 +365,7 @@ export function suspicious(old, t) {
   const now = groups(t);
   for (const [g, n] of Object.entries(groups(old))) if (n >= 5 && (now[g] ?? 0) < n / 2) out.push(`${g} fell from ${n} classes to ${now[g] ?? 0}`);
   const bad = [...Object.values(t.courses), ...Object.values(t.subjects).flatMap((s) => Object.values(s))]
-    .filter((c) => !c.title || !(c.max > 0) || c.sections.some((s) => !/^\d+$/.test(s.id) || !s.type)).length;
+    .filter((c) => unfinished(c) || !(c.max > 0)).length;
   if (bad > 5) out.push(`${bad} classes are missing a title, hours or class number`);
   return out;
 }
@@ -570,12 +586,14 @@ export async function refresh({ root, src = SOURCES, now = new Date(), only = nu
       const t = await fetchTerm(src, REQ, code);
       const m = measure(t);
       log(`${t.name}: ${m.courses} courses, ${m.sections} sections, ${m.majorCourses} courses for other majors, seats for ${Math.round(m.seatShare * 100)}%, seat list from ${t.seatsUpdated}`);
-      if (!had) {
-        const small = tooSmall(t);
-        if (small.length && !only) { log(`${t.name} isn't ready yet: ${small.join("; ")}`); return; }
-      }
+      // Too many unfinished classes means something bigger is wrong, so this check comes before they're set aside.
       why = had && !force ? suspicious(had, t) : [];
       if (!why.length) {
+        const { kept, left } = setAside(had, t);
+        if (kept.length) log(`${t.name}: OSU is missing details for ${kept.join(", ")}, so the last good copy was kept`);
+        if (left.length) log(`${t.name}: OSU is missing details for ${left.join(", ")}, so it was left out`);
+        const small = had || only ? [] : tooSmall(t);
+        if (small.length) { log(`${t.name} isn't ready yet: ${small.join("; ")}`); return; }
         const age = (now - seatDate(t.seatsUpdated)) / 86400000;
         if (code >= current && !(age < STALE_SEATS_DAYS)) problems.push(`The seat list for ${t.name} was last updated ${t.seatsUpdated}`);
         terms[code] = t;
