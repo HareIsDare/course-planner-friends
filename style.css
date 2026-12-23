@@ -295,6 +295,8 @@ option { background: var(--card); color: var(--ink); }
   .sec.child { margin-left: 12px; }
   .foot .wrap { grid-template-columns: minmax(0, 1fr); }
 }
+/* Very narrow phones: the Add button goes under the section, so it can't cover the days and time. */
+@media (max-width: 370px) { .sec { grid-template-columns: minmax(0, 1fr); } .sec .act { grid-row: auto; grid-column: 1; text-align: left; } }
 @media print {
   .top, .foot, .btns, .linkbtn, .slot-act, .photo, .skip { display: none; }
   .hero { height: auto; background: none; color: #000; }
