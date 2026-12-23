@@ -96,3 +96,13 @@ test("a new student's audit with no classes yet still makes a plan", async () =>
   // When the audit says classes were taken and none could be read, something went wrong.
   await assert.rejects(readAudit(audit(2)), { message: /No classes could be read/ });
 });
+
+test("a class with no credit isn't counted as finished", async () => {
+  for (const mark of ["E", "EN", "NP", "NEN", "U", "W", "I", "IX", "R"]) {
+    const { audit, grades } = await readAudit(pdf([[...FIRST, "# Unmatched Courses", ["MECHENG 2010 Statics (2 hours)", "Spring '26", mark]]]));
+    assert.equal(audit.courses.map((c) => c.code).join(), "MATH 1151", mark);
+    assert.equal(grades.repeated[0].code, "MECHENG 2010", mark);
+  }
+  const { audit } = await readAudit(pdf([[...FIRST, "# Unmatched Courses", ["MECHENG 2010 Statics (2 hours)", "Spring '26", "PA"]]]));
+  assert.equal(audit.courses.length, 2);
+});
