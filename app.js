@@ -1454,13 +1454,15 @@
   function store(result, keepPlan) {
     const strip = (list) => list.map(({ grade, ...c }) => c);
     const audit = { ...result.audit };
+    // A backup was already saved with grades or without them, so the checkbox isn't shown for it.
+    const keepGrades = result.backup ? Boolean(result.grades) : keepBox.grades;
     if (!result.backup && !NEW && !audit.sample && !AUDIT.sample && AUDIT.away) audit.away = AUDIT.away;
-    if (!keepBox.grades && !audit.sample) audit.courses = strip(audit.courses);
+    if (!keepGrades && !audit.sample) audit.courses = strip(audit.courses);
     let old = [];
     try {
       old = Object.values(KEYS).map((k) => [k, localStorage.getItem(k)]);
       if (!keepPlan) for (const k of [KEYS.state, KEYS.marked, KEYS.gpa]) localStorage.removeItem(k);
-      localStorage.setItem(KEYS.audit, JSON.stringify({ audit, grades: keepBox.grades ? result.grades ?? { repeated: [] } : null }));
+      localStorage.setItem(KEYS.audit, JSON.stringify({ audit, grades: keepGrades ? result.grades ?? { repeated: [] } : null }));
       if (wishNew) localStorage.setItem(KEYS.track, JSON.stringify(wishNew)); else localStorage.removeItem(KEYS.track);
       if (keepPlan && (wishNew !== TRACK || specName(audit) !== specName(AUDIT))) {
         const next = replan(audit, marked, wishNew, TRACK, state.slots, state.picks);
