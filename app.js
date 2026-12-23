@@ -1001,7 +1001,7 @@
     const next = newSchedule();
     const { unread, missed } = up.read;
     const list = next.picks.map((p) => { const [key, id] = p.split("|"); return { key, s: courseAt(key, ui.term)?.sections.find((x) => x.id === id) }; });
-    const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term).reduce((n, c) => n + c.hours, 0);
+    const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term && !next.keys.some((k) => sameClass(k, c.code))).reduce((n, c) => n + c.hours, 0);
     const load = next.hours + taking;
     const label = { same: ["No Change", ""], moved: ["Changed", "warn"], new: ["New Class", "good"] };
     // Online classes the picture can't confirm, and what the total would be without them.
@@ -1044,7 +1044,7 @@
     const tint = tints(list);
     const hours = keys.reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0);
     const full = list.filter((p) => p.s?.seats && !isOpen(p.s));
-    const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term).reduce((n, c) => n + c.hours, 0);
+    const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term && !keys.some((k) => sameClass(k, c.code))).reduce((n, c) => n + c.hours, 0);
     const load = hours + taking;
     const ideas = keys.filter((k) => SLOTS.some((s) => isIdea(s) && base(state.slots[s.id].course) === base(k)));
     const plannedHours = [...new Set((REQ.draftPicks[ui.term] ?? []).map((p) => p.split("|")[0]))].reduce((n, k) => n + (courseAt(k, ui.term)?.max ?? 0), 0);
@@ -1281,7 +1281,7 @@
     const past = [...COURSES.filter((c) => c.status === "done"), ...(GRADES.repeated ?? [])];
     const groups = [
       { name: "Taking Now", rows: COURSES.filter((c) => c.status !== "done") },
-      { name: `Planned for ${termName(ui.term)}`, rows: [...new Set(picked(ui.term).filter((p) => p.s).map((p) => p.key))].map((k) => ({ code: k, title: courseAt(k, ui.term).title, hours: courseAt(k, ui.term).max ?? 0 })) },
+      { name: `Planned for ${termName(ui.term)}`, rows: [...new Set(picked(ui.term).filter((p) => p.s).map((p) => p.key))].filter((k) => !COURSES.some((c) => c.status !== "done" && sameClass(c.code, k))).map((k) => ({ code: k, title: courseAt(k, ui.term).title, hours: courseAt(k, ui.term).max ?? 0 })) },
     ].map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, grade: gpa.expect[r.code] })) }));
     const ahead = groups.flatMap((g) => g.rows);
     const now = tally(past);
