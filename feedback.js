@@ -8,8 +8,8 @@
 //   fields:  the entry.123456 name of each question
 //   kinds:   the two choices in the form's first question, spelled exactly the same
 window.FEEDBACK_SETTINGS = {
-  formUrl: "",
-  fields: { kind: "", screen: "", version: "", device: "" },
+  formUrl: "https://docs.google.com/forms/d/e/1FAIpQLSe2s9LmstUTjdJV1bzGG6UF26EKURX7i3cKNwG_3i4YX-M7tg/viewform",
+  fields: { kind: "entry.75723981", screen: "entry.404350281", version: "entry.593500709", device: "entry.1543684453" },
   kinds: { bug: "Report a Bug", idea: "Suggest a Fix or Idea" },
   issueUrl: "https://github.com/HareIsDare/course-planner-friends/issues/new",
 };
