@@ -699,7 +699,7 @@
         h("div", null, h("h2", { tabindex: "-1" }, cap(req.name)), req.note ? h("p", null, req.note) : null,
           coveredBy(req) ? h("p", null, `${coveredBy(req)} in your plan is on this list, so it can cover this too. Ask your advisor to confirm.`)
             : req.overlay && endTerm() < "1302" ? h("p", null, `Your plan ends in ${termName(endTerm())}, so you may not need this. Ask your advisor.`) : null,
-          h("button", { class: "mark", onclick: () => mark(req.id, true), "aria-label": `Mark ${req.name} as already done` }, "I Already Have This")),
+          h("button", { class: "mark", onclick: () => mark(req.id, true), "aria-label": `I Already Have This: ${cap(req.name)}` }, "I Already Have This")),
         h("div", { class: "big" }, h("b", null, reqHours(req)), reqHours(req) === 1 ? "Hour" : "Hours")),
       h("div", { class: "detail-body" },
         req.closed ? h("p", { class: "empty" }, "This planner doesn't list these classes. Find them on ", h("a", { href: "https://classes.osu.edu/", target: "_blank", rel: "noopener noreferrer" }, "OSU's Class Search ↗"), ".") : [h("div", { class: "tools" },
