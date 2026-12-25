@@ -308,7 +308,7 @@
     const c = courseAt(key, term);
     const kept = (state.picks[term] ?? []).filter((p) => {
       const [k, id] = p.split("|");
-      if (k !== key) return true;
+      if (k !== key) return !sameClass(k, key); // STAT 3470.02 takes the place of STAT 3470.01.
       const other = c.sections.find((x) => x.id === id);
       if (!other || other.type === s.type) return false;
       return s.auto.length ? other.auto.some((a) => s.auto.includes(a)) : !other.auto.length;
