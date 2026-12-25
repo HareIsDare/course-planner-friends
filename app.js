@@ -460,7 +460,7 @@
 
   // ---------- Do I need this class? ----------
   const listText = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
-  const endTerm = () => SLOTS.filter((s) => !s.req.overlay).map((s) => state.slots[s.id].term).sort().pop() ?? "";
+  const endTerm = () => live().filter((s) => !s.req.overlay).map((s) => state.slots[s.id].term).sort().pop() ?? "";
   const planFor = (r) => live().filter((s) => s.req.id === r.id).map((s) => state.slots[s.id].course).filter(Boolean);
   const hasRoom = (r) => live().some((s) => s.req.id === r.id && !state.slots[s.id].course);
   function fits(r, code, c) {

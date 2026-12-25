@@ -651,6 +651,9 @@ window.DEGREE = (() => {
         picks = { [first]: full.picks };
         // The coming semester is now set, so the rest is arranged around it.
         for (const x of queue) if (full.set.has(x.s.id)) { if (!x.course) filled.push(x.s.id); x.course = full.set.get(x.s.id); fixed.set(x.s.id, first); }
+        // A 4-hour theme class finishes its theme, so the second spot doesn't take up room. It waits in the last semester.
+        const spare = queue.filter((x) => x.r.pair && !full.set.has(x.s.id) && x.r.slots.some((s) => full.set.has(s.id)));
+        for (const x of spare) { queue.splice(queue.indexOf(x), 1); delete plan[x.s.id]; }
         // Choices the student still has to make keep their place here when there's room.
         // Classes the student already signed up for there take up room too.
         const enrolled = courses.filter((c) => c.status !== "done" && termCode(c.term) === first);
@@ -670,6 +673,7 @@ window.DEGREE = (() => {
           }
         }
         Object.assign(plan, next);
+        for (const x of spare) plan[x.s.id] = { course: null, term: ends(plan) ?? first };
       }
     }
     const lastUsed = Object.values(plan).map((v) => v.term).sort().pop() ?? first;
