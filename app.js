@@ -140,6 +140,7 @@
   const DAYS = { M: "Mon", T: "Tue", W: "Wed", R: "Thu", F: "Fri", S: "Sat", U: "Sun" };
   const dayText = (d) => [...d].map((x) => DAYS[x]).join(", ");
   const shortTime = (m) => `${m.start.replace(/ [ap]m$/, "")} to ${m.end}`;
+  const noTime = (s) => (isOnline(s) ? "Online, Any Time" : "Time Not Set");
   const realMeetings = (s) => s.meetings.filter((m) => m.days && minutes(m.start) !== null);
 
   function keysFor(option, term) {
@@ -603,7 +604,7 @@
     return h("div", { class: `sec${child ? " child" : ""}${on ? " on" : ""}` },
       h("div", { class: "time" }, times.length
         ? times.map((m) => h("div", null, dayDots(m.days), h("b", null, shortTime(m))))
-        : h("b", null, isOnline(s) ? "Online, Any Time" : "Time Not Set"),
+        : h("b", null, noTime(s)),
         times.length && isOnline(s) ? h("small", { class: "where" }, "Online") : null,
         /Hybrid|Enhanced/.test(s.mode) ? h("small", { class: "where" }, "Partly Online") : null),
       h("div", { class: "who" }, teachers(s, key), child ? null : pastGrades(key, s, true),
@@ -873,7 +874,7 @@
     const height = `height:${(last - first) * px}px`;
     const tint = tints(list);
     const clock = (x) => `${x % 12 || 12} ${x < 12 ? "AM" : "PM"}`;
-    const online = [...new Set(list.filter((p) => p.s && !realMeetings(p.s).length).map((p) => p.key))];
+    const loose = (text) => [...new Set(list.filter((p) => p.s && !realMeetings(p.s).length && noTime(p.s) === text).map((p) => p.key))];
     return h("div", { class: "card cal" },
       h("div", { class: "cal-in" },
         h("div", { class: "day" }), ["M", "T", "W", "R", "F"].map((d) => h("div", { class: "day" }, DAYS[d])),
@@ -887,7 +888,7 @@
             return h("div", { class: `block ${tint[p.key]}${bad.has(p.key) ? " clash" : ""}${side ? " slim" : ""}`, style: `top:${top}px;height:${tall}px${side}` },
               h("b", null, p.key), tall > 40 ? h("span", null, shortTime(m)) : null, tall > 74 ? h("span", null, m.place) : null);
           })))),
-      online.length ? h("div", { class: "online" }, h("b", null, "Online, Any Time"), online.map((k) => h("span", { class: `pill ${tint[k]}` }, k))) : null);
+      ["Online, Any Time", "Time Not Set"].map((text) => (loose(text).length ? h("div", { class: "online" }, h("b", null, text), loose(text).map((k) => h("span", { class: `pill ${tint[k]}` }, k))) : null)));
   }
   function tints(list) {
     const keys = [...new Set(list.map((p) => p.key))];
@@ -1017,7 +1018,7 @@
       up.problem ? h("p", { class: "alert", role: "alert" }, up.problem) : null,
       numbersForm(false));
   }
-  const sectionLine = (s) => h("div", { class: "pick-time" }, timed(s) ? realMeetings(s).map((m) => [dayDots(m.days), h("b", null, shortTime(m)), h("span", null, m.place)]) : h("b", null, "Online, Any Time"), h("span", { class: "soft" }, `${s.type}, Class ${s.id}`));
+  const sectionLine = (s) => h("div", { class: "pick-time" }, timed(s) ? realMeetings(s).map((m) => [dayDots(m.days), h("b", null, shortTime(m)), h("span", null, m.place)]) : h("b", null, noTime(s)), h("span", { class: "soft" }, `${s.type}, Class ${s.id}`));
   function scheduleReview() {
     const next = newSchedule();
     const { unread, missed } = up.read;
@@ -1046,7 +1047,7 @@
       next.others.length ? h("div", { class: "changes", role: "group", "aria-labelledby": "others-name" }, h("b", { id: "others-name" }, "In Your Planner but Not in What You Added"),
         next.others.map((o) => h("label", { class: "check" },
           h("input", { type: "checkbox", id: `keep-${o.key}`, checked: o.keep, onchange: (e) => { up.read.keep[o.key] = e.target.checked; render(e.target.id); } }),
-          h("span", null, h("b", null, `Keep ${o.key}`), o.online ? ". It's online with no set time, so it wouldn't show in a picture. Uncheck it if you aren't enrolled." : ". Uncheck it if you dropped it.")))) : null,
+          h("span", null, h("b", null, `Keep ${o.key}`), o.online ? ". It has no set time, so it wouldn't show in a picture. Uncheck it if you aren't enrolled." : ". Uncheck it if you dropped it.")))) : null,
       clashes(list).map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Check that both are right.`)),
       h("p", { class: load < 12 || load > 18 ? "alert" : "soft" }, h("b", null, `New Total: ${hrs(load)}. `), load < 12 ? "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing." : load > 18 ? "That's over the usual 18, so check with your advisor." : sure < 12 && maybe.length ? `That's full time, but it's only ${hrs(sure)} without ${listText(maybe.map((o) => o.key))}. Make sure you're enrolled in ${maybe.length > 1 ? "them" : "it"}.` : "That's full time."),
       up.problem ? h("p", { class: "alert", role: "alert" }, up.problem) : null,
@@ -1103,7 +1104,7 @@
               c?.title ? h("h4", null, c.title) : null,
               list.filter((p) => p.key === k).map((p) => p.s
                 ? h("div", { class: "pick-sec" },
-                    realMeetings(p.s).length ? realMeetings(p.s).map((m) => h("div", { class: "pick-time" }, dayDots(m.days), h("b", null, shortTime(m)))) : h("div", { class: "pick-time" }, h("b", null, "Online, Any Time")),
+                    realMeetings(p.s).length ? realMeetings(p.s).map((m) => h("div", { class: "pick-time" }, dayDots(m.days), h("b", null, shortTime(m)))) : h("div", { class: "pick-time" }, h("b", null, noTime(p.s))),
                     h("p", null, teachers(p.s, k)),
                     /Lab|Recit/.test(p.s.type) ? null : pastGrades(k, p.s),
                     seatMeter(p.s), copyNumber(p.s.id))
