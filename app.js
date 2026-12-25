@@ -71,6 +71,19 @@
     const saved = read(KEYS.state);
     if (!saved) return base;
     const slots = D.moveUp(PLAN, saved.slots);
+    const first = REQ.planTerms[0].code;
+    const over = Object.keys(base.slots).filter((id) => TERM_CODE.test(slots[id]?.term ?? "") && slots[id].term < first);
+    if (over.length) {
+      // A semester in the saved plan is over. Its classes go back in the plan without piling up on the next one.
+      const clean = Object.fromEntries(Object.keys(base.slots).filter((id) => slots[id]).map((id) => [id, { course: texts([slots[id].course])[0] ?? null, term: TERM_CODE.test(slots[id].term ?? "") ? slots[id].term : first }]));
+      const next = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK, pace: PACE, keep: { slots: clean, picks: readPicks(saved.picks) ?? {} } });
+      // An audit that already lists that semester knows which classes were taken, so there's nothing to ask for.
+      const was = over.filter((id) => clean[id].course).map((id) => clean[id].term).sort().pop();
+      const listed = AUDIT.courses.some((c) => D.termCode(c.term) >= was);
+      // The plan from before the move is kept too, for when a newer audit shows those classes were taken.
+      return { slots: next.plan, picks: next.picks, away: awayKey, ...(was && !listed ? { past: was, before: clean, moved: JSON.stringify(next.plan) } : {}) };
+    }
+    if (TERM_CODE.test(saved.past ?? "")) Object.assign(base, { past: saved.past, before: saved.before, moved: saved.moved });
     for (const id in base.slots) {
       const v = slots[id];
       if (!v) continue;
@@ -809,6 +822,20 @@
     return el;
   }
 
+  // Once a semester is over, only a newer audit can say which of its classes count.
+  function newAuditTip() {
+    if (AUDIT.sample) return null;
+    const add = (text) => h("a", { href: "#audit" }, text);
+    if (state.past) return h("p", { class: "alert" }, h("b", null, `${D.termName(state.past)} Is Over, and Your Plan Still Had Classes in It. `), "They were moved to later semesters. If you took them, ", add("add your newest audit"), " so they count as done.");
+    const last = COURSES.map((c) => D.termCode(c.term)).filter(Boolean).sort().pop();
+    const before = { 2: (y) => `1${String(y - 1).padStart(2, "0")}8`, 4: (y) => `1${String(y).padStart(2, "0")}2`, 8: (y) => `1${String(y).padStart(2, "0")}2` };
+    const passed = before[termCodes[0][3]](Number(termCodes[0].slice(1, 3)));
+    // A class with no semester on it might be one of them, so then this stays quiet.
+    const unsure = COURSES.some((c) => c.status !== "done" && !D.termCode(c.term));
+    return !SAVED || unsure || !last || last >= passed ? null
+      : h("p", { class: "tip" }, h("b", null, `Your Audit Doesn't List Any ${D.termName(passed)} Classes. `), "If you took some, ", add("add your newest audit"), " so they count. If you didn't, you're all set.");
+  }
+
   function viewLeft() {
     const sum = (f) => COURSES.filter(f).reduce((n, c) => n + c.hours, 0);
     const done = sum((c) => c.status === "done") + (AUDIT.unlisted?.hours ?? 0);
@@ -826,6 +853,7 @@
       road(),
       h("div", { class: "wrap page" },
         !NEXT && !takes(ui.term) ? emptyNote() : null,
+        newAuditTip(),
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
         STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
         transferTip(),
@@ -1208,7 +1236,7 @@
             const plan = D.build(window.REQUIREMENTS, DATA, AUDIT, marked, { track: TRACK, pace });
             try {
               localStorage.setItem(KEYS.pace, JSON.stringify(pace));
-              localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: Object.keys(plan.away).sort().join() }));
+              localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: Object.keys(plan.away).sort().join(), past: state.past }));
             } catch { unsaved = true; render(); return; }
             history.replaceState(null, "", "#plan");
             location.reload();
@@ -1451,7 +1479,7 @@
         h("div", { class: "btns" },
           h("button", { class: "btn main", onclick: () => {
             try {
-              localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: awayKey }));
+              localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: awayKey, past: state.past }));
               if (wish) localStorage.setItem(KEYS.track, JSON.stringify(wish)); else localStorage.removeItem(KEYS.track);
             } catch { unsaved = true; render(); return; }
             history.replaceState(null, "", "#plan");
@@ -1490,6 +1518,13 @@
       if (keepPlan && (wishNew !== TRACK || specName(audit) !== specName(AUDIT))) {
         const next = replan(audit, marked, wishNew, TRACK, state.slots, state.picks);
         localStorage.setItem(KEYS.state, JSON.stringify({ slots: next.plan, picks: next.picks, away: Object.keys(next.away).sort().join() }));
+      }
+      // The newest audit is in, so the plan no longer has to ask for it.
+      const same = result.backup ? null : read(KEYS.state);
+      if (same?.past) {
+        const { past, before, moved, ...rest } = same;
+        const untouched = before && moved === JSON.stringify(rest.slots);
+        localStorage.setItem(KEYS.state, JSON.stringify(untouched ? { ...rest, slots: before } : rest));
       }
       for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
       if (result.backup) localStorage.setItem(KEYS.pace, JSON.stringify(cleanPace(result.backup.pace)));

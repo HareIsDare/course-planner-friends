@@ -565,7 +565,8 @@ window.DEGREE = (() => {
         return rule ? n + [...(rule.before ?? []).map((g) => [g, false]), ...(rule.with ?? []).map((g) => [g, true])].filter(([g, same]) => possible(g) && !g.some((c) => by(c, same))).length : n;
       }, 0);
       const swapped = keep && slots.every(({ s }) => old[s.id]) ? Object.fromEntries(queue.map((x) => [x.s.id, { course: x.course, term: old[x.s.id].term }])) : null;
-      const simple = swapped && early(swapped) <= early(old);
+      // Classes left in a semester that's over need a new place, so then the whole plan is arranged again.
+      const simple = swapped && early(swapped) <= early(old) && Object.values(swapped).every((v) => v.term >= posted[0]);
       const fixed = new Map(keep ? queue.filter((x) => settledIn(old[x.s.id]?.term)).map((x) => [x.s.id, old[x.s.id].term]) : []);
       const isCse = (x) => x.r.kind === "cse-elective" || /^CSE/.test(x.course ?? "");
       const free = termsFrom(first, 60).filter((t) => (!isSummer(t) || summers) && !away[t]);

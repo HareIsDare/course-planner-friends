@@ -149,6 +149,19 @@ test("planned electives move up when a newer audit needs fewer of them", () => {
   assert.equal(next.left[0].slots.map((s) => `${slots[s.id].course ?? "Open"} ${slots[s.id].term}`).join(), "CSE 5522 1282,Open 1278");
 });
 
+test("classes left in a semester that's over don't pile up on the next one", () => {
+  const page = load();
+  const ids = ["math-1152", "math-2568", "tech-cse", "theme", "languages", "s-3341"].filter((id) => page.REQUIREMENTS.requirements.some((r) => r.id === id));
+  const { plan } = onlyLeft(page, ids);
+  const saved = Object.fromEntries(Object.entries(plan).map(([id, v], i) => [id, { ...v, term: i % 2 ? "1272" : "1268" }]));
+  const next = onlyLeft(page, ids, {}, { pace: { classes: 2 }, keep: { slots: saved, picks: {} } });
+  const count = {};
+  for (const v of Object.values(next.plan)) count[v.term] = (count[v.term] ?? 0) + 1;
+  assert.ok(Object.keys(count).every((t) => t >= "1272"), JSON.stringify(count));
+  assert.ok(Object.entries(count).every(([t, n]) => t === "1272" || n <= 2), JSON.stringify(count));
+  assert.deepEqual(Object.values(next.plan).map((v) => v.course).sort(), Object.values(plan).map((v) => v.course).sort());
+});
+
 test("an elective taken early leaves its later semester open, not the coming one", () => {
   const page = load();
   const saved = { "s-tc1": { course: "CSE 3244", term: "1278" }, "s-tc2": { course: "CSE 5522", term: "1282" }, "s-tc3": { course: null, term: "1272" } };
