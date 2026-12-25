@@ -325,7 +325,7 @@ window.RATINGS = {
 "Lauren Edwards":{"id":2352629,"sure":["CRPLAN 3500"],"likely":["CRPLAN"]},
 "Lauren Nicole Pino":{"id":2282835,"sure":["PSYCH 1100","PSYCH 2303"],"likely":["PSYCH"]},
 "Lauren Pace":{"id":2633728,"sure":["ARTEDUC 2700"],"likely":["ARTEDUC"]},
-"Lauren Rae Elliott-Dorans":{"id":5080300,"sure":[],"likely":["POLITSC"]},
+"Lauren Rae Elliott-Dorans":{"id":5080300,"sure":["POLITSC 2110"],"likely":["POLITSC"]},
 "Lauren Starlyne Cook":{"id":2606339,"sure":["ENGLISH 1110.01"],"likely":["ENGLISH"]},
 "Laurence Gabe Webb":{"id":5091537,"sure":["BIOLOGY 1113.01"],"likely":["BIOLOGY"]},
 "Lavonda Harrington":{"id":2120580,"sure":[],"likely":["SOCWORK"]},
