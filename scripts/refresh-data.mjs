@@ -163,7 +163,7 @@ export function nextTerms(code, count) {
 async function postedTerms(src, now, log) {
   try {
     const rows = (await getJson(`${src.classes}/searchableTermsV2`, src.http))?.data?.data;
-    const terms = (Array.isArray(rows) ? rows : []).map((t) => t?.strm).filter((t) => /^1\d\d[248]$/.test(t ?? ""));
+    const terms = (Array.isArray(rows) ? rows : []).map((t) => String(t?.strm ?? "")).filter((t) => /^1\d\d[248]$/.test(t));
     if (terms.length) return [...new Set(terms)].sort();
     throw new Error("OSU's list of semesters came back empty");
   } catch (e) {

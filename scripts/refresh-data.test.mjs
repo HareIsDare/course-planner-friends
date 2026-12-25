@@ -247,6 +247,10 @@ test("doesn't go back to an older semester when OSU's list misses this one", asy
   osu.list = ["1268"];
   await keepsOld(/no longer lists Spring 2027/);
 });
+test("reads the semesters when OSU's list has numbers instead of text", async () => {
+  osu.list = [1268, 1272, null];
+  assert.deepEqual((await run()).problems, []);
+});
 test("works out the semesters when OSU's list is down", async () => {
   osu.listDown = true;
   osu.posted[1278] = 100;
