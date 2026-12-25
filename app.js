@@ -835,6 +835,7 @@
     return !SAVED || unsure || !last || last >= passed ? null
       : h("p", { class: "tip" }, h("b", null, `Your Audit Doesn't List Any ${D.termName(passed)} Classes. `), "If you took some, ", add("add your newest audit"), " so they count. If you didn't, you're all set.");
   }
+  const goPace = (e) => { e.preventDefault(); ui.toPace = true; location.hash = "plan"; };
 
   function viewLeft() {
     const sum = (f) => COURSES.filter(f).reduce((n, c) => n + c.hours, 0);
@@ -853,6 +854,7 @@
       road(),
       h("div", { class: "wrap page" },
         !NEXT && !takes(ui.term) ? emptyNote() : null,
+        SLOTS.length ? h("p", { class: "soft pace-line" }, "Can't take classes some semesters? ", h("a", { href: "#plan", onclick: goPace }, "Mark them off"), ".") : null,
         newAuditTip(),
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
         STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
@@ -1742,9 +1744,10 @@
   addEventListener("hashchange", () => {
     render();
     if (ui.toDetail && tab() === "left") { document.getElementById("detail").scrollIntoView({ block: "start" }); document.querySelector("#detail h2")?.focus({ preventScroll: true }); }
+    else if (ui.toPace && tab() === "plan") { document.getElementById("pace")?.scrollIntoView({ block: "start" }); document.querySelector("#pace h2")?.focus({ preventScroll: true }); }
     else if (ui.toSpec && tab() === "audit") { document.getElementById("spec")?.scrollIntoView({ block: "start" }); document.querySelector("#spec h2")?.focus({ preventScroll: true }); }
     else scrollTo(0, 0);
-    ui.toDetail = ui.toSpec = false;
+    ui.toDetail = ui.toSpec = ui.toPace = false;
   });
   document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
   document.body.classList.toggle("fresh", NEW);

@@ -118,6 +118,7 @@ h1 svg { width: 34px; height: 34px; }
 .bad { color: var(--warn); font-weight: 700; }
 .tip, .alert, .note { background: var(--warn-tint); border-radius: 10px; padding: 11px 16px; }
 .tip { margin-bottom: 28px; }
+.pace-line { margin-bottom: 14px; }
 .alert { margin-bottom: 14px; font-weight: 600; }
 .empty { color: var(--soft); padding: 20px 0; }
 .sub { font: 700 30px/1.1 var(--slab); margin: 40px 0 16px; }
