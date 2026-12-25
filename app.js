@@ -685,7 +685,7 @@
       const q = ui.search.trim().toLowerCase();
       options = options.filter(({ key, c }) =>
         (!q || `${key} ${c?.title ?? ""}`.toLowerCase().includes(q)) &&
-        (!ui.readyOnly || forSpec(key) || (c && readiness(key, ui.term, c).state === "ok")));
+        (!ui.readyOnly || forSpec(key) || planFor(req).some((x) => sameClass(x, key)) || (c && readiness(key, ui.term, c).state === "ok")));
     }
     const hasSeat = (c) => Boolean(c) && (only ? onlineOpen(c).length > 0 : c.sections.some(isOpen));
     const rank = ({ key, c }) => (forSpec(key) ? -8 : 0) + (req.kind === "open" ? (req.options.includes(base(key)) ? -16 : 0) + (key.startsWith(`${MAIN} `) ? -8 : 0) : 0) + (c ? 0 : 4) + (readiness(key, ui.term, c).state === "ok" ? 0 : 2) + (hasSeat(c) ? 0 : 1);
@@ -1097,7 +1097,7 @@
               req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name)), ideas.includes(k) ? ". Suggested." : "") : h("p", { class: "note" }, h("b", null, `${needFor(k).title}. `), needFor(k).text),
               h("div", { class: "btns" },
                 req && ideas.includes(k) ? h("button", { class: "btn", "aria-label": `Pick a different class instead of ${k}`, onclick: () => { ui.req = req.id; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, "Change Class") : null,
-                req ? h("button", { class: "btn", "aria-label": `Change time for ${k}`, onclick: () => { ui.req = req.id; ui.open.add(`${req.id}|${k}`); ui.filter = "left"; ui.online = false; ui.toDetail = true; location.hash = "left"; } }, "Change Time") : null,
+                req ? h("button", { class: "btn", "aria-label": `Change time for ${k}`, onclick: () => { ui.req = req.id; ui.open.add(`${req.id}|${k}`); ui.filter = "left"; ui.online = false; ui.search = k; ui.toDetail = true; location.hash = "left"; } }, "Change Time") : null,
                 h("button", { class: "btn", "aria-label": `Remove ${k}`, onclick: () => dropCourse(k, ui.term) }, "Remove"))));
         })) : h("p", { class: "empty" }, "Nothing here yet. Go to What I Need, open a class, and add a time.")),
     ];
