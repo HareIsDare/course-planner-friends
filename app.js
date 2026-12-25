@@ -852,7 +852,19 @@
 
   // ---------- Schedule ----------
   function calendar(list, bad) {
-    const blocks = list.filter((p) => p.s).flatMap((p) => realMeetings(p.s).flatMap((m) => [...m.days].map((d) => ({ p, m, d }))));
+    const blocks = list.filter((p) => p.s).flatMap((p) => realMeetings(p.s).flatMap((m) => [...m.days].map((d) => ({ p, m, d }))))
+      .filter((b, i, all) => all.findIndex((x) => x.p === b.p && x.d === b.d && x.m.start === b.m.start && x.m.end === b.m.end) === i);
+    // Blocks at the same time sit side by side, so none is hidden behind another.
+    for (const d of new Set(blocks.map((b) => b.d))) {
+      let lanes = [];
+      for (const b of blocks.filter((x) => x.d === d).sort((x, y) => minutes(x.m.start) - minutes(y.m.start))) {
+        if (lanes.every((end) => end <= minutes(b.m.start))) lanes = [];
+        const free = lanes.findIndex((end) => end <= minutes(b.m.start));
+        b.lane = free < 0 ? lanes.length : free;
+        b.lanes = lanes;
+        lanes[b.lane] = minutes(b.m.end);
+      }
+    }
     const from = Math.min(9 * 60, ...blocks.map((b) => minutes(b.m.start)));
     const to = Math.max(16 * 60, ...blocks.map((b) => minutes(b.m.end)));
     const first = Math.floor(from / 60);
@@ -867,10 +879,12 @@
         h("div", { class: "day" }), ["M", "T", "W", "R", "F"].map((d) => h("div", { class: "day" }, DAYS[d])),
         h("div", { class: "hours", style: height }, Array.from({ length: last - first }, (_, i) => h("span", { style: `top:${i * px}px` }, clock(first + i)))),
         ["M", "T", "W", "R", "F"].map((d) => h("div", { class: "col", style: height },
-          blocks.filter((b) => b.d === d).map(({ p, m }) => {
+          blocks.filter((b) => b.d === d).map(({ p, m, lane, lanes }) => {
             const top = (minutes(m.start) / 60 - first) * px;
             const tall = ((minutes(m.end) - minutes(m.start)) / 60) * px;
-            return h("div", { class: `block ${tint[p.key]}${bad.has(p.key) ? " clash" : ""}`, style: `top:${top}px;height:${tall}px` },
+            const wide = 100 / lanes.length;
+            const side = lanes.length > 1 ? `;left:calc(${lane * wide}% + 3px);right:calc(${100 - (lane + 1) * wide}% + 3px)` : "";
+            return h("div", { class: `block ${tint[p.key]}${bad.has(p.key) ? " clash" : ""}${side ? " slim" : ""}`, style: `top:${top}px;height:${tall}px${side}` },
               h("b", null, p.key), tall > 40 ? h("span", null, shortTime(m)) : null, tall > 74 ? h("span", null, m.place) : null);
           })))),
       online.length ? h("div", { class: "online" }, h("b", null, "Online, Any Time"), online.map((k) => h("span", { class: `pill ${tint[k]}` }, k))) : null);
