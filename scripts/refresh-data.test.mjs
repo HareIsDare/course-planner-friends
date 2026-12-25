@@ -78,6 +78,7 @@ before(async () => {
 after(() => server.close());
 
 const JAN = new Date("2027-01-15T12:00:00Z");
+const MARCH = new Date("2027-03-01T12:00:00Z"); // Spring classes can't be changed anymore.
 const run = (now = JAN, more = {}) => refresh({ root, src, now, log: () => {}, ...more });
 const file = (name) => readFile(join(root, name), "utf8");
 const classes = async () => readData(await file("data/classes.js"), "window.CLASSES = ");
@@ -207,41 +208,55 @@ test("an old seat list is reported", async () => {
 });
 
 test("rolls to new semesters by itself", async () => {
+  osu.seatDate = "28-Feb-2027";
   // Summer shows up with only a few classes, so the planner stays on Spring.
   osu.list.push("1274", "1278");
   osu.posted[1274] = 10;
-  assert.deepEqual((await run()).problems, []);
+  assert.deepEqual((await run(MARCH)).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1272"]);
   // Once both are ready, they replace Spring.
   osu.posted[1274] = osu.posted[1278] = 100;
-  assert.deepEqual((await run()).problems, []);
+  assert.deepEqual((await run(MARCH)).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1274", "1278"]);
   assert.match(await file("data/subjects/MATH.js"), /"1278":/);
-  // In May, Summer is under way and Autumn is next.
-  osu.seatDate = "02-May-2027";
-  assert.deepEqual((await run(new Date("2027-05-03T12:00:00Z"))).problems, []);
+  // In June, Summer is well under way and Autumn is next.
+  osu.seatDate = "07-Jun-2027";
+  assert.deepEqual((await run(new Date("2027-06-08T12:00:00Z"))).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
 });
 test("Summer stays until Autumn is posted, even once it has started", async () => {
+  osu.seatDate = "28-Feb-2027";
   osu.list.push("1274");
   osu.posted[1274] = 100;
-  await run();
+  await run(MARCH);
   assert.deepEqual(Object.keys((await classes()).terms), ["1274"]);
-  osu.seatDate = "02-May-2027";
-  assert.deepEqual((await run(new Date("2027-05-03T12:00:00Z"))).problems, []);
+  osu.seatDate = "07-Jun-2027";
+  assert.deepEqual((await run(new Date("2027-06-08T12:00:00Z"))).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1274"]);
   osu.list.push("1278");
   osu.posted[1278] = 100;
-  await run(new Date("2027-05-04T12:00:00Z"));
+  await run(new Date("2027-06-09T12:00:00Z"));
   assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
 });
 test("a semester that hasn't started doesn't vanish because OSU stopped listing it", async () => {
+  osu.seatDate = "28-Feb-2027";
   osu.list.push("1274", "1278");
   osu.posted[1274] = osu.posted[1278] = 100;
-  await run();
+  await run(MARCH);
   osu.list = ["1268", "1272", "1274"];
-  assert.match((await run()).problems.join(), /no longer lists Autumn 2027/);
+  assert.match((await run(MARCH)).problems.join(), /no longer lists Autumn 2027/);
   assert.deepEqual(Object.keys((await classes()).terms), ["1274", "1278"]);
+});
+test("a semester that just started stays until its classes can't be changed", async () => {
+  osu.list.push("1274", "1278");
+  osu.posted[1274] = osu.posted[1278] = 100;
+  osu.taken = 11;
+  const terms = async (day, seats) => { osu.seatDate = seats; assert.deepEqual((await run(new Date(day))).problems, []); return Object.keys((await classes()).terms); };
+  assert.deepEqual(await terms("2027-01-12T12:00:00Z", "12-Jan-2027"), ["1272", "1274", "1278"]);
+  assert.deepEqual(await terms("2027-02-05T12:00:00Z", "05-Feb-2027"), ["1272", "1274", "1278"]);
+  assert.deepEqual(await terms("2027-02-08T12:00:00Z", "08-Feb-2027"), ["1274", "1278"]);
+  // Once it's gone it doesn't come back.
+  assert.deepEqual(await terms("2027-02-06T12:00:00Z", "06-Feb-2027"), ["1274", "1278"]);
 });
 test("doesn't go back to an older semester when OSU's list misses this one", async () => {
   osu.list = ["1268"];
@@ -252,9 +267,10 @@ test("reads the semesters when OSU's list has numbers instead of text", async ()
   assert.deepEqual((await run()).problems, []);
 });
 test("works out the semesters when OSU's list is down", async () => {
+  osu.seatDate = "28-Feb-2027";
   osu.listDown = true;
   osu.posted[1278] = 100;
-  assert.deepEqual((await run()).problems, []);
+  assert.deepEqual((await run(MARCH)).problems, []);
   assert.deepEqual(Object.keys((await classes()).terms), ["1278"]);
 });
 test("says so when the newest data is for a semester that's over", async () => {

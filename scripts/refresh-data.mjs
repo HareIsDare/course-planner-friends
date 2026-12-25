@@ -147,6 +147,12 @@ export function currentTerm(now) {
   const [year, month] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit" }).format(now).split("-").map(Number);
   return `1${String(year % 100).padStart(2, "0")}${month <= 4 ? 2 : month <= 7 ? 4 : 8}`;
 }
+// Students can still change their classes until the fourth Friday, so a semester that just started stays until then.
+const DROP_ENDS = { 2: "02-07", 4: "06-06", 8: "09-20" };
+export function stillOpen(code, now) {
+  const [year, month, day] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now).split("-");
+  return code === currentTerm(now) && code.slice(1, 3) === year.slice(2) && `${month}-${day}` <= DROP_ENDS[code[3]];
+}
 export function nextTerms(code, count) {
   const list = [];
   let year = Number(code.slice(1, 3));
@@ -626,9 +632,11 @@ export async function refresh({ root, src = SOURCES, now = new Date(), only = nu
   };
 
   // The planner is for signing up, so it shows the semesters after this one, or this one until the next is ready.
-  const ahead = only ?? posted.filter((t) => t > current);
+  // This one also stays while its classes can still be changed.
+  const shown = (code) => code > current || (Boolean(old.terms[code]) && stillOpen(code, now));
+  const ahead = only ?? posted.filter(shown);
   for (const code of ahead) await take(code);
-  for (const code of Object.keys(old.terms)) if (code > current && !terms[code] && !only) {
+  for (const code of Object.keys(old.terms)) if (shown(code) && !terms[code] && !only) {
     problems.push(`OSU no longer lists ${termName(code)}, so its old data was kept`);
     terms[code] = old.terms[code];
   }
