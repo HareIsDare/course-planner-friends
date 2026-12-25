@@ -86,9 +86,10 @@
   }
   const sameClass = (a, b) => Boolean(a && b) && D.base(a) === D.base(b);
   let state = loadState();
+  let unsaved = false; // The page says so while the browser won't save.
   function save() {
     up.undo = null; // Undo would also take back anything changed after the upload.
-    try { localStorage.setItem(KEYS.state, JSON.stringify(state)); } catch { say("Your browser isn't saving changes."); }
+    try { localStorage.setItem(KEYS.state, JSON.stringify(state)); unsaved = false; } catch { unsaved = true; }
   }
 
   const posted = Object.keys(DATA.terms).sort();
@@ -714,7 +715,7 @@
   function mark(id, on) {
     const list = marked.filter((x) => x !== id);
     if (on) list.push(id);
-    try { localStorage.setItem(KEYS.marked, JSON.stringify(list)); } catch { say("Your browser isn't saving changes."); return; }
+    try { localStorage.setItem(KEYS.marked, JSON.stringify(list)); } catch { unsaved = true; render(); return; }
     location.reload();
   }
 
@@ -1193,7 +1194,7 @@
             try {
               localStorage.setItem(KEYS.pace, JSON.stringify(pace));
               localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: Object.keys(plan.away).sort().join() }));
-            } catch { say("Your browser isn't saving changes."); return; }
+            } catch { unsaved = true; render(); return; }
             history.replaceState(null, "", "#plan");
             location.reload();
           } }, "Update My Plan"),
@@ -1437,7 +1438,7 @@
             try {
               localStorage.setItem(KEYS.state, JSON.stringify({ slots: plan.plan, picks: plan.picks, away: awayKey }));
               if (wish) localStorage.setItem(KEYS.track, JSON.stringify(wish)); else localStorage.removeItem(KEYS.track);
-            } catch { say("Your browser isn't saving changes."); return; }
+            } catch { unsaved = true; render(); return; }
             history.replaceState(null, "", "#plan");
             location.reload();
           } }, "Update My Plan"),
@@ -1672,7 +1673,9 @@
     const open = document.querySelector(".tabs [aria-current]");
     if (open) { const bar = open.parentElement, a = open.getBoundingClientRect(), b = bar.getBoundingClientRect(); bar.scrollLeft += a.right > b.right ? a.right - b.right : Math.min(0, a.left - b.left); }
     app.replaceChildren(...VIEWS[t]().flat(3).filter(Boolean));
-    if (D.missedSubjects()) [...app.querySelectorAll(":scope > .hero, :scope > .road")].pop()?.after(h("div", { class: "wrap", style: "padding-top: 24px" }, h("p", { class: "alert", role: "alert" }, "Some class lists didn't load, so classes and times may be missing. Check your connection, then reload this page.")));
+    const warn = (...text) => [...app.querySelectorAll(":scope > .hero, :scope > .road")].pop()?.after(h("div", { class: "wrap", style: "padding-top: 24px" }, h("p", { class: "alert", role: "alert" }, ...text)));
+    if (D.missedSubjects()) warn("Some class lists didn't load, so classes and times may be missing. Check your connection, then reload this page.");
+    if (unsaved) warn("Your browser isn't saving your changes. Its storage may be full or turned off. ", h("a", { href: "#audit" }, "Save a backup"), " before you close this page.");
     if (focusId) {
       const el = document.getElementById(focusId);
       el?.focus({ preventScroll: true });
