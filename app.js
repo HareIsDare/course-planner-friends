@@ -1492,7 +1492,7 @@
         localStorage.setItem(KEYS.state, JSON.stringify({ slots: next.plan, picks: next.picks, away: Object.keys(next.away).sort().join() }));
       }
       for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
-      if (result.backup?.pace) localStorage.setItem(KEYS.pace, JSON.stringify(cleanPace(result.backup.pace)));
+      if (result.backup) localStorage.setItem(KEYS.pace, JSON.stringify(cleanPace(result.backup.pace)));
     } catch {
       // The new audit didn't fit, so put the old plan back.
       try {
