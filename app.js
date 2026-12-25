@@ -272,6 +272,13 @@
     state.slots[slot.id] = { course: key, term };
     return slot;
   }
+  // The student's own choice. The class it replaced gives up its time too.
+  function choose(key, reqId, term) {
+    const had = SLOTS.filter((x) => x.req.id === reqId).map((x) => state.slots[x.id].course).filter(Boolean);
+    assign(key, reqId, term);
+    const out = had.filter((c) => !SLOTS.some((x) => sameClass(state.slots[x.id].course, c)));
+    for (const t in state.picks) state.picks[t] = state.picks[t].filter((p) => !out.some((c) => sameClass(p.split("|")[0], c)));
+  }
   function reqForCourse(key) {
     const held = SLOTS.find((s) => state.slots[s.id].course && base(state.slots[s.id].course) === base(key));
     return held?.req ?? null;
@@ -307,11 +314,7 @@
       return s.auto.length ? other.auto.some((a) => s.auto.includes(a)) : !other.auto.length;
     });
     state.picks[term] = [...kept, ...s.auto.filter((a) => c.sections.some((x) => x.id === a)).map((a) => `${key}|${a}`), `${key}|${s.id}`];
-    const had = SLOTS.filter((x) => x.req.id === reqId).map((x) => state.slots[x.id].course).filter(Boolean);
-    assign(key, reqId, term);
-    // The class this one replaced gives up its time too.
-    const out = had.filter((c) => !SLOTS.some((x) => sameClass(state.slots[x.id].course, c)));
-    for (const t in state.picks) state.picks[t] = state.picks[t].filter((p) => !out.some((c) => sameClass(p.split("|")[0], c)));
+    choose(key, reqId, term);
     save();
     say(`${key} added to ${termName(term)}`);
     render();
@@ -659,7 +662,7 @@
         h("div", { class: "btns" },
           !slot ? h("button", { class: "btn", "aria-label": `Put ${key} in my plan`, onclick: () => {
             const target = SLOTS.find((s) => s.req.id === req.id && !state.slots[s.id].course) ?? SLOTS.find((s) => s.req.id === req.id);
-            assign(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
+            choose(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
           } }, "Put in Plan") : null,
           c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
       PLAN.byAudit && c?.prereq && ready.state !== "ok" ? h("p", { class: "note" }, c.prereq) : null,
