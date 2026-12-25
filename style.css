@@ -302,7 +302,9 @@ option { background: var(--card); color: var(--ink); }
 @media print {
   :root { color-scheme: light; }
   .top, .foot, .btn, .btns, .linkbtn, .slot-act, .photo, .skip, .upload, .need, .num small { display: none !important; }
-  .hero, .hero.tall, .hero:not(.tall) { height: auto; padding: 0 0 12px; background: none; color: #000; }
+  .hero, .hero.tall, .hero:not(.tall) { height: auto; min-height: 0; padding: 0 0 12px; background: none; color: #000; }
+  /* The whole week fits on the paper, Friday too. */
+  .cal { padding-right: 8px; } .cal-in { min-width: 0; } .block { left: 2px; right: 2px; font-size: 12px; }
   .cal, .pick, .sec, .slot { break-inside: avoid; } .page h2 { break-after: avoid; }
   body { background: #fff; }
   .block, .pick-top, .term-top, .badge, .dots, .chip, .bar, .road, .detail-top, .seg, .meter { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
