@@ -149,6 +149,14 @@ test("planned electives move up when a newer audit needs fewer of them", () => {
   assert.equal(next.left[0].slots.map((s) => `${slots[s.id].course ?? "Open"} ${slots[s.id].term}`).join(), "CSE 5522 1282,Open 1278");
 });
 
+test("an elective taken early leaves its later semester open, not the coming one", () => {
+  const page = load();
+  const saved = { "s-tc1": { course: "CSE 3244", term: "1278" }, "s-tc2": { course: "CSE 5522", term: "1282" }, "s-tc3": { course: null, term: "1272" } };
+  const next = onlyLeft(page, ["tech-cse"], { courses: [{ code: "CSE 3244", title: "Data", hours: 3, term: "Spring 2027", status: "in-progress" }] });
+  const slots = page.DEGREE.moveUp(next, saved);
+  assert.equal(next.left[0].slots.map((s) => `${slots[s.id].course ?? "Open"} ${slots[s.id].term}`).join(), "Open 1278,CSE 5522 1282");
+});
+
 test("a class split across two pages is still read", async () => {
   const top = [...FIRST.slice(0, 4), ["ANTHROP 3350 Native Americans of the Ohio Valley to the Colonial", "Spring '26", "A"]];
   const { audit } = await readAudit(pdf([top, ["Period (3 hours)", FIRST[4], ...SECOND]]));

@@ -353,7 +353,8 @@ window.DEGREE = (() => {
         const id = free.find((x) => taken(slots[x])) ?? (v.course ? free[0] : null);
         if (!id) continue;
         free.splice(free.indexOf(id), 1);
-        slots[id] = v;
+        // When a later class was taken early, the spot still open is the later one.
+        slots[id] = v.course || slots[id].term < v.term ? v : { ...v, term: slots[id].term };
       }
     }
     return slots;
