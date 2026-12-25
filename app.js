@@ -87,6 +87,7 @@
   const sameClass = (a, b) => Boolean(a && b) && D.base(a) === D.base(b);
   let state = loadState();
   function save() {
+    up.undo = null; // Undo would also take back anything changed after the upload.
     try { localStorage.setItem(KEYS.state, JSON.stringify(state)); } catch { say("Your browser isn't saving changes."); }
   }
 
@@ -1681,7 +1682,7 @@
   }
   // Another tab changed the plan. Show that here too, so this tab can't save an old copy over it.
   addEventListener("storage", (e) => {
-    if (e.key === KEYS.state && e.newValue) { state = loadState(); render(); }
+    if (e.key === KEYS.state && e.newValue) { state = loadState(); up.undo = null; render(); }
     else if (e.key === KEYS.gpa && e.newValue) { loadGpa(); render(); }
     else if (e.key === null || (e.key !== KEYS.grades && Object.values(KEYS).includes(e.key))) location.reload();
   });
