@@ -338,6 +338,27 @@ window.DEGREE = (() => {
     return { set, picks };
   }
 
+  // Taking one of a few electives leaves fewer spots, and it's the last ones that go away.
+  // What was planned there moves up into the spot of the class that was taken, or into an empty one.
+  function moveUp({ left, requirements, have, now }, saved) {
+    const slots = { ...saved };
+    const taken = (v) => Boolean(v.course) && (have.has(v.course) || now.has(v.course));
+    for (const r of left) {
+      const mine = r.slots.map((s) => s.id);
+      const all = requirements.find((x) => x.id === r.id)?.slots.map((s) => s.id) ?? [];
+      const gone = Object.keys(slots).filter((id) => !mine.includes(id) && (all.includes(id) || (r.need && id.startsWith(`${r.id}-`) && /^\d+$/.test(id.slice(r.id.length + 1)))))
+        .map((id) => slots[id]).filter((v) => v && !taken(v)).sort((a, b) => Boolean(b.course) - Boolean(a.course));
+      const free = mine.filter((id) => slots[id] && (!slots[id].course || taken(slots[id])));
+      for (const v of gone) {
+        const id = free.find((x) => taken(slots[x])) ?? (v.course ? free[0] : null);
+        if (!id) continue;
+        free.splice(free.indexOf(id), 1);
+        slots[id] = v;
+      }
+    }
+    return slots;
+  }
+
   // opts.track is the specialization the student chose. opts.keep is a plan to change as little as possible.
   // opts.pace is how the student wants to go: the most classes each semester (classes), the most in summer (summer),
   // semesters with no classes (off), and the times they like for the coming semester (early, days).
@@ -511,7 +532,7 @@ window.DEGREE = (() => {
       // The coming semester stays put, so nothing already scheduled gets moved. So does a class put in a summer before it.
       const settledIn = (t) => t === first || (t >= posted[0] && t < first && !away[t]);
       const queue = slots.map(({ s, r }) => ({ s, r, course: s.course ?? (r.kind ? null : choiceOf(r)) })).sort((a, b) => a.r.rank - b.r.rank);
-      const old = keep?.slots ?? {};
+      const old = moveUp({ left, requirements: REQ.requirements, have, now }, keep?.slots);
       for (const x of queue) {
         const was = old[x.s.id]?.course;
         if (!was || have.has(base(was)) || now.has(base(was))) continue;
@@ -677,5 +698,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
+  return { build, moveUp, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
 })();

@@ -70,8 +70,9 @@
     const base = freshState();
     const saved = read(KEYS.state);
     if (!saved) return base;
+    const slots = D.moveUp(PLAN, saved.slots);
     for (const id in base.slots) {
-      const v = saved.slots?.[id];
+      const v = slots[id];
       if (!v) continue;
       let term = v.term;
       if ((saved.away ?? "") !== awayKey) term = saved.away ? (AWAY[term] ? free.find((c) => c > term) ?? term : term) : moved(term);
