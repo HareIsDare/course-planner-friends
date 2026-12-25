@@ -186,7 +186,7 @@
     const rule = REQ.prereqs[code] ?? REQ.prereqs[base(code)] ?? { before: [], with: [] };
     const earlier = plannedBy(term, false);
     const same = plannedBy(term, true);
-    const ready = (x, sameTerm) => doneCodes.has(x) || (nowCodes.has(x) && (sameTerm || nowCodes.get(x) < term)) || (sameTerm ? same : earlier).has(x);
+    const ready = (x, sameTerm) => doneCodes.has(x) || (nowCodes.has(x) && (sameTerm ? nowCodes.get(x) <= term : nowCodes.get(x) < term)) || (sameTerm ? same : earlier).has(x);
     const missing = [...rule.before.filter((g) => !g.some((x) => ready(x, false))), ...rule.with.filter((g) => !g.some((x) => ready(x, true)))];
     if (missing.length) return { state: "check", text: `OSU Lists ${missing.slice(0, 2).map((g) => (g.length > 2 ? `${g[0]} or Similar` : g.join(" or "))).join(" and ")} First` };
     if (rule.mixed || (!rule.before.length && !rule.with.length)) return textLeft(c.prereq) ? { state: "check", text: "Check the Prereqs" } : { state: "ok", text: "Prereqs Look Met" };
@@ -209,7 +209,7 @@
     const test = (groups, planned, sameTerm) => {
       for (const g of groups ?? []) {
         if (g.some((c) => doneCodes.has(c))) continue;
-        if (g.some((c) => nowCodes.has(c) && (sameTerm || nowCodes.get(c) < term))) { usesNow = true; continue; }
+        if (g.some((c) => nowCodes.has(c) && (sameTerm ? nowCodes.get(c) <= term : nowCodes.get(c) < term))) { usesNow = true; continue; }
         if (!g.some((c) => planned.has(c))) missing.push(g.length > 2 ? `${g[0]} or Similar` : g.join(" or "));
       }
     };

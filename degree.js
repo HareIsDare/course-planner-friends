@@ -272,7 +272,7 @@ window.DEGREE = (() => {
       const text = wording(c);
       const rule = REQ.prereqs[key] ?? REQ.prereqs[base(key)] ?? (text ? orderFrom(key, c.prereq, subjects, (x) => bases.has(x)) : null);
       if (!rule && !text) return true;
-      if (!(rule.before ?? []).every((g) => g.some(met)) || !(rule.with ?? []).every((g) => g.some((x) => have.has(x) || now.has(x) || here(x)))) return /^(English 1110|GE foundation writing)/i.test(text) && wrote;
+      if (!(rule.before ?? []).every((g) => g.some(met)) || !(rule.with ?? []).every((g) => g.some((x) => have.has(x) || (now.has(x) && now.get(x) <= first) || here(x)))) return /^(English 1110|GE foundation writing)/i.test(text) && wrote;
       if ((rule.before ?? []).length + (rule.with ?? []).length) return !["ge", "citizen", "theme"].includes(r.kind) || !/\b(major|minor|honors|admission|enrollment)\b/i.test(text);
       if (!text || REQ.prereqs[key] && !r.need) return true;
       const year = /^(Soph|Jr|Junior|Sr|Senior)\w*\.? standing\.?$/i.exec(text)?.[1].toLowerCase();
@@ -560,7 +560,7 @@ window.DEGREE = (() => {
       const early = (p) => slots.reduce((n, { s }) => {
         const v = p[s.id];
         const rule = v?.course && (REQ.prereqs[v.course] ?? REQ.prereqs[base(v.course)]);
-        const by = (c, same) => have.has(c) || (now.has(c) && (same || now.get(c) < v.term)) || Object.values(p).some((o) => o.course && base(o.course) === c && (same ? o.term <= v.term : o.term < v.term));
+        const by = (c, same) => have.has(c) || (now.has(c) && (same ? now.get(c) <= v.term : now.get(c) < v.term)) || Object.values(p).some((o) => o.course && base(o.course) === c && (same ? o.term <= v.term : o.term < v.term));
         return rule ? n + [...(rule.before ?? []).map((g) => [g, false]), ...(rule.with ?? []).map((g) => [g, true])].filter(([g, same]) => possible(g) && !g.some((c) => by(c, same))).length : n;
       }, 0);
       const swapped = keep && slots.every(({ s }) => old[s.id]) ? Object.fromEntries(queue.map((x) => [x.s.id, { course: x.course, term: old[x.s.id].term }])) : null;
@@ -592,7 +592,7 @@ window.DEGREE = (() => {
           let cse = taking.filter((c) => c.code.startsWith("CSE")).length;
           let classes = taking.filter((c) => weight(c.hours)).length;
           const before = (c) => have.has(c) || (now.has(c) && now.get(c) < t) || (placed.has(c) && placed.get(c) < t);
-          const same = (c) => before(c) || now.has(c) || placed.has(c);
+          const same = (c) => before(c) || (now.has(c) && now.get(c) <= t) || placed.has(c);
           const pair = (o, c) => together(o, c) && (REQ.prereqs[o]?.before ?? []).every((g) => !possible(g) || g.some(before));
           const past = earned + total(courses.filter((c) => c.status !== "done" && termCode(c.term) < t));
           const ready = (x) => {
