@@ -569,13 +569,13 @@ window.DEGREE = (() => {
       const isCse = (x) => x.r.kind === "cse-elective" || /^CSE/.test(x.course ?? "");
       const free = termsFrom(first, 60).filter((t) => (!isSummer(t) || summers) && !away[t]);
       const end = free[free.length - 1];
-      // A capstone waits for 85 hours, or for everything else when the plan never gets that high.
-      const most1 = byAudit ? total(courses) + unlisted + queue.filter((x) => !x.r.minHours).reduce((n, x) => n + x.s.hours, 0) : Infinity;
       // Two classes that must be taken together, like a lecture and its separate lab.
       const asks = (a, b) => [a, base(a)].some((k) => REQ.prereqs[k]?.with?.some((g) => g.includes(b) || g.includes(base(b))));
       const together = (a, b) => byAudit && asks(a, b) && asks(b, a);
       let pinned = false;
       const arrange = (most, mostCse) => {
+        // A capstone waits for 85 hours, or for everything else when the plan never gets that high.
+        const most1 = total(courses) + unlisted + queue.filter((x) => !x.r.minHours).reduce((n, x) => n + x.s.hours, 0);
         const waiting = queue.filter((x) => !fixed.has(x.s.id));
         const placed = new Map();
         const plan = {};
