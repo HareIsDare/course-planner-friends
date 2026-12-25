@@ -159,8 +159,9 @@ window.AUDIT_READER = (() => {
         const size = line.items[0].size;
         const last = rows[rows.length - 1];
         const dashes = /^–+$/.test(main[0]?.text ?? "") ? main[0].text.length : 0;
-        // Wrapped lines sit closer together than new rows do.
-        const wraps = last && !dashes && last.size < 12 && size < 12 && (y - line.y < 12.6 || (y === Infinity && (last.main.split("(").length > last.main.split(")").length)));
+        // Wrapped lines sit closer together than new rows do. At the top of a page, a class still missing its hours goes on.
+        const cut = (s) => s.split("(").length > s.split(")").length || /^[A-Z][A-Z&]{1,9} \d{4}[^(]*$/.test(s);
+        const wraps = last && !dashes && last.size < 12 && size < 12 && (y - line.y < 12.6 || (y === Infinity && cut(last.main)));
         const text = { main: glue(dashes ? main.slice(1) : main), term: glue(line.items.filter((i) => i.x >= TERM_X && i.x < GRADE_X)), grade: glue(line.items.filter((i) => i.x >= GRADE_X)) };
         if (wraps) {
           last.main = /[^\s\-/][-/]$/.test(last.main) ? last.main + text.main : `${last.main} ${text.main}`.trim();
