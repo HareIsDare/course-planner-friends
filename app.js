@@ -1265,7 +1265,7 @@
         h("div", { class: "slot-act" },
           h("select", { id: `t-${s.id}`, "aria-label": `Semester for ${v.course ?? s.req.name}`, onchange: (e) => { v.term = e.target.value; save(); render(`t-${s.id}`); } },
             REQ.planTerms.filter((t) => !AWAY[t.code] || t.code === term).map((t) => h("option", { value: t.code, selected: t.code === term }, t.name))),
-          h("button", { class: "linkbtn", "aria-label": `${v.course ? "Change" : "Pick"} class for ${s.req.name}`, onclick: () => { ui.req = s.req.id; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, v.course ? "Change" : "Pick a Class"))));
+          h("button", { class: "linkbtn", "aria-label": `${v.course ? "Change class" : "Pick a Class"} for ${cap(s.req.name)}`, onclick: () => { ui.req = s.req.id; if (termCodes.includes(term)) ui.term = term; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, v.course ? "Change" : "Pick a Class"))));
   }
 
   // ---------- My classes ----------
