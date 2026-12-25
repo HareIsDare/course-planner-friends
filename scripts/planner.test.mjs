@@ -118,3 +118,40 @@ test("classes that need a choice still to be made come after it, in order", () =
   const { plan } = build(page, other({ needs: [need("Differential Equations", ["MATH 2255", "MATH 2415"]), need("Quantum I", ["PHYSICS 5500"]), need("Quantum II", ["PHYSICS 5501"])] }));
   assert.deepEqual(Object.values(plan).map((v) => [v.course ?? "Choice", v.term]).sort((a, b) => a[1] - b[1]).map((x) => x.join(" ")), ["Choice 1272", "PHYSICS 5500 1278", "PHYSICS 5501 1282"]);
 });
+
+// CSE students, with everything marked done except the requirements named here.
+const onlyLeft = (page, ids, audit = {}, opts = {}) => page.DEGREE.build(page.REQUIREMENTS, page.CLASSES, { courses: [], ...audit }, page.REQUIREMENTS.requirements.map((r) => r.id).filter((id) => !ids.includes(id)), opts);
+
+test("the capstone comes right after the rest when the hours on the audit never reach 85", () => {
+  const { plan } = onlyLeft(load(), ["capstone", "languages"]);
+  assert.equal(plan["s-3341"].term, "1278");
+  assert.equal(plan["s-capstone"].term, "1282");
+});
+
+test("a class waits when the one it's taken with is in a later semester", () => {
+  const page = load({ "CSE 5001": made("Lab", [section("1", "MWF", "9:10 am", "10:05 am")], { prereq: "Concur: CSE 5002." }) });
+  const when = (term) => Object.values(build(page, other({ needs: [need("Lab", ["CSE 5001"])], courses: [{ code: "CSE 5002", title: "Lecture", hours: 3, term, status: "in-progress" }] })).plan)[0].term;
+  assert.equal(when("Spring 2027"), "1272");
+  assert.equal(when("Autumn 2027"), "1278");
+});
+
+test("a 4-hour theme class leaves no empty semester for the second spot", () => {
+  const themed = (days) => made("Theme", [section(days, days, "9:10 am", "10:05 am")], { min: 4, max: 4, themes: ["GEN Theme: Sustainability"] });
+  const { plan } = onlyLeft(load({ "ENR 2001": themed("MWF") }), ["theme"], {}, { pace: { classes: 1 } });
+  assert.deepEqual([plan["s-theme"].course, plan["s-theme"].term, plan["s-theme2"].term], ["ENR 2001", "1272", "1272"]);
+});
+
+test("planned electives move up when a newer audit needs fewer of them", () => {
+  const page = load();
+  const saved = { "s-tc1": { course: "CSE 3244", term: "1272" }, "s-tc2": { course: null, term: "1278" }, "s-tc3": { course: "CSE 5522", term: "1282" } };
+  const next = onlyLeft(page, ["tech-cse"], { courses: [{ code: "CSE 3244", title: "Data", hours: 3, term: "Spring 2027", status: "in-progress" }] });
+  const slots = page.DEGREE.moveUp(next, saved);
+  assert.equal(next.left[0].slots.map((s) => `${slots[s.id].course ?? "Open"} ${slots[s.id].term}`).join(), "CSE 5522 1282,Open 1278");
+});
+
+test("a class split across two pages is still read", async () => {
+  const top = [...FIRST.slice(0, 4), ["ANTHROP 3350 Native Americans of the Ohio Valley to the Colonial", "Spring '26", "A"]];
+  const { audit } = await readAudit(pdf([top, ["Period (3 hours)", FIRST[4], ...SECOND]]));
+  assert.equal(audit.courses.map((c) => `${c.code} ${c.hours} ${c.grade}`).join(), "MATH 1151 5 B+,ANTHROP 3350 3 A");
+  assert.equal(audit.needs.length, 1);
+});
