@@ -499,6 +499,7 @@ window.RATINGS = {
 "Shukufe Rahman":{"id":3040555,"sure":[],"likely":["ENGR"]},
 "Sierra Janay Austin":{"id":2309292,"sure":[],"likely":["WGSST"]},
 "Simon Zhang":{"id":2325059,"sure":[],"likely":["CSE"]},
+"Sivalingam Ramaswami":{"id":5223342,"sure":["CSE 3241"],"likely":["CSE"]},
 "Smita Mathur":{"id":313702,"sure":[],"likely":["ASTRON"]},
 "Spencer L Dew":{"id":2627111,"sure":[],"likely":["AFAMAST"]},
 "Spyros Blanas":{"id":1890181,"sure":["CSE 5242"],"likely":["CSE"]},
