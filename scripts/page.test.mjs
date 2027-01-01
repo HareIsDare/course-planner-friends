@@ -195,3 +195,71 @@ test("a semester off takes no classes from What I Need, the schedule or a saved 
   on.go("schedule");
   assert.ok(on.byId("upload-open"));
 });
+
+test("a class put late stays there when the plan gets shorter, and nothing else lengthens the list", () => {
+  const done = REQ.requirements.filter((r) => !["survey", "ge-history"].includes(r.id)).map((r) => r.id);
+  const student = { audit: { audit: audit([]), grades: null }, marked: done };
+  const terms = (tab) => { tab.go("plan"); return tab.find((e) => e.tagName === "SELECT" && e.attrs.id === "t-s-history")[0].children.map((o) => o.attrs.value); };
+  const at = (term) => open({ ...student, v1: { slots: { "s-history": { course: null, term } }, picks: {}, away: "" } });
+  const fresh = terms(open(student));
+  assert.ok(!fresh.includes("1308"), "the short plan doesn't reach Autumn 2030 by itself");
+  assert.equal(shown(at("1308"))["s-history"], "1308");
+  assert.deepEqual(terms(at("1308")).slice(0, fresh.length), fresh);
+  assert.equal(terms(at("1308")).at(-1), "1308", "no further than the class");
+  assert.deepEqual(terms(at(fresh[1])), fresh, "no extra semesters without a late class");
+  for (const bad of ["1998", "1888", "2999999", "abc", "", null, 1308, ["1308"]]) assert.deepEqual(terms(at(bad)), fresh, `damaged term ${JSON.stringify(bad)}`);
+  assert.ok(terms(at("1478")).length <= 150 && terms(at("2999999")).length <= 150, "a far term only stretches the list so far");
+});
+
+test("a one-class pace never piles classes into the last semester, and a full semester says so", () => {
+  const off = ["1272", "1278", "1282", "1284", "1288", "1292", "1298", "1302", "1304"];
+  const tab = open({ audit: { audit: audit([]), grades: null }, pace: { classes: 1, off } });
+  const where = shown(tab);
+  const hours = Object.fromEntries(REQ.requirements.flatMap((r) => r.slots.map((s) => [s.id, s.hours])));
+  const count = {};
+  for (const [slot, term] of Object.entries(where)) if (hours[slot] > 1) count[term] = (count[term] ?? 0) + 1;
+  assert.deepEqual(Object.entries(count).filter(([, n]) => n > 1), [], "one class a semester");
+  assert.ok(!/more than the 1 you picked/.test(tab.text()));
+  // Moving a second class in by hand is allowed, and the semester says it's over.
+  const [a, b] = Object.keys(where).filter((slot) => hours[slot] > 1);
+  return moveTo(tab, b, where[a]).then(() => assert.match(tab.text(), /That's 2 classes, more than the 1 you picked\./));
+});
+
+test("typed class numbers are all found or reported, and a pasted schedule reports no false ones", () => {
+  const page = open().page;
+  const real = (id, meetings = []) => ({ id, type: "Lecture", mode: "In Person", seats: [0, 40, 0], auto: [], teachers: [], meetings });
+  const at = (start, end, place) => [{ days: "MWF", start, end, place, from: "2027-01-11", to: "2027-04-26" }];
+  const courses = {
+    "CSE 2421": { sections: [real("6594", at("9:10 am", "10:05 am", "Dreese Laboratories 357"))] },
+    "MATH 1172": { sections: [real("24579", at("11:30 am", "12:25 pm", "Enarson Classroom Building 100"))] },
+    "STAT 3470.01": { sections: [real("13001")] },
+    "HISTORY 1151": { sections: [real("2027"), real("1005")] },
+  };
+  const read = (text) => {
+    const { found, missed } = page.SCHEDULE_READER.readText(text, courses);
+    return JSON.parse(JSON.stringify({ found: found.map((f) => f.options.join()).sort(), missed: [...missed].sort() })); // Out of the page's sandbox.
+  };
+  const both = { found: ["24579", "6594"], missed: ["99999"] };
+  assert.deepEqual(read("CSE 2421 6594 24579 99999"), both);
+  assert.deepEqual(read("6594 24579 99999"), both);
+  assert.deepEqual(read("cse2421: 6594, class nbr 24579 and 99999"), both);
+  assert.deepEqual(read("CSE 6594"), { found: ["6594"], missed: [] });
+  assert.deepEqual(read("Spring 2027: CSE 2421 6594 STAT 3470 13001"), { found: ["13001", "6594"], missed: [] });
+  assert.deepEqual(read("CSE 2421 MATH 1172 6594"), { found: ["6594"], missed: ["MATH 1172"] });
+  assert.deepEqual(read("CSE 9999 6594"), { found: ["6594"], missed: ["CSE 9999"] });
+  const paste = `Spring 2027 | Undergraduate | Ohio State University
+CSE 2421 - Systems I
+Class Nbr 6594 MoWeFr 9:10AM - 10:05AM Dreese Laboratories 357 01/11/2027 - 04/26/2027
+MATH 1172 - Engineering Mathematics
+24579 MoWeFr 11:30AM - 12:25PM Enarson Classroom Building 100 01/11/2027 - 04/26/2027`;
+  assert.deepEqual(read(paste), { found: ["24579", "6594"], missed: [] });
+  assert.deepEqual(read(paste.replace(/^(CSE|MATH).*$/gm, "") + "\nEnarson Classroom Building 1005").missed, [], "rooms and years aren't reported");
+  assert.throws(() => read("nothing here"), /No classes were found/);
+});
+
+test("a link that ends in a built-in name opens What I Need", () => {
+  for (const hash of ["#constructor", "#toString", "#__proto__", "#hasOwnProperty", "#nothing"]) {
+    const tab = open({ audit: { audit: audit([]), grades: null } }, { hash });
+    assert.match(tab.text(), /Hours to Go/, hash);
+  }
+});

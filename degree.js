@@ -12,6 +12,9 @@ window.DEGREE = (() => {
   const isSummer = (code) => code[3] === "4";
   // The next posted semester this student takes. Summer only counts for students who chose summer classes.
   const coming = (DATA, away, summers) => Object.keys(DATA.terms).sort().find((t) => !away[t] && (!isSummer(t) || summers));
+  // How far ahead the planner can reach, in semesters counting summers. It has to fit a one-class pace
+  // with every semester a student can mark off, or what's left over gets piled into the last one.
+  const FAR = 150;
   function termsFrom(first, count) {
     const list = [first];
     while (list.length < count) {
@@ -406,7 +409,7 @@ window.DEGREE = (() => {
     const ids = Object.keys(out).filter((id) => reqOf.has(id));
     const rank = (id) => reqOf.get(id).rank;
     const summers = Number(PLAN.pace.summer) || 0;
-    const terms = termsFrom(PLAN.terms[0].code, 60).filter((t) => !PLAN.away[t] && (!isSummer(t) || summers || ids.some((id) => out[id].term === t)));
+    const terms = termsFrom(PLAN.terms[0].code, FAR).filter((t) => !PLAN.away[t] && (!isSummer(t) || summers || ids.some((id) => out[id].term === t)));
     const limit = (t) => (isSummer(t) ? summers : Number(PLAN.pace.classes) || 0);
     const enrolled = loads(PLAN, {}, size);
     // Classes a newer audit brought back, ones the student dropped, and ones left where no semester is.
@@ -666,7 +669,7 @@ window.DEGREE = (() => {
       const simple = swapped && early(swapped) <= early(old) && Object.values(swapped).every((v) => v.term >= posted[0]);
       const fixed = new Map(keep ? queue.filter((x) => settledIn(old[x.s.id]?.term)).map((x) => [x.s.id, old[x.s.id].term]) : []);
       const isCse = (x) => x.r.kind === "cse-elective" || /^CSE/.test(x.course ?? "");
-      const free = termsFrom(first, 60).filter((t) => (!isSummer(t) || summers) && !away[t]);
+      const free = termsFrom(first, FAR).filter((t) => (!isSummer(t) || summers) && !away[t]);
       const end = free[free.length - 1];
       // Two classes that must be taken together, like a lecture and its separate lab.
       const asks = (a, b) => [a, base(a)].some((k) => REQ.prereqs[k]?.with?.some((g) => g.includes(b) || g.includes(base(b))));
@@ -776,7 +779,7 @@ window.DEGREE = (() => {
       }
     }
     const lastUsed = Object.values(plan).map((v) => v.term).sort().pop() ?? first;
-    terms = termsFrom(posted[0], 60);
+    terms = termsFrom(posted[0], FAR);
     terms = terms.slice(0, Math.max(9, terms.indexOf(lastUsed) + (AUDIT.suggested ? 1 : 4)));
     return { left, done, courses, have, now, away, pace, plan, picks, filled, pages: pagesFor(REQ, AUDIT), spec, inSpec, spill, byAudit, requirements: REQ.requirements, prereqs: REQ.prereqs, degreeHours: REQ.degreeHours, terms: terms.map((code) => ({ code, name: termName(code) })) };
   }
@@ -801,5 +804,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, moveUp, standing, mend, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
+  return { build, moveUp, standing, mend, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, FAR, isSummer, coming, base, SAMPLE };
 })();

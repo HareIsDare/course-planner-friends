@@ -92,6 +92,10 @@
       const course = texts([v.course])[0] ?? null;
       // A class the audit still wants stays, even if it was taken once.
       const taken = course && (PLAN.have.has(course) || PLAN.now.has(course)) && !sameClass(PLAN.plan[id].course, course);
+      // A class put late stays late when the rest of the plan gets shorter, so the list of semesters reaches it.
+      // Only real semesters the planner can reach count, which keeps a damaged save from making a long list.
+      const all = D.termsFrom(first, D.FAR);
+      if (all.indexOf(term) >= REQ.planTerms.length) REQ.planTerms.push(...all.slice(REQ.planTerms.length, all.indexOf(term) + 1).map((code) => ({ code, name: D.termName(code) })));
       base.slots[id] = { course: taken ? null : course, term: REQ.planTerms.some((t) => t.code === term) ? term : base.slots[id].term };
     }
     base.picks = readPicks(saved.picks) ?? base.picks;
@@ -1299,6 +1303,10 @@
         h("div", { class: "terms" }, REQ.planTerms.map((t) => {
           const here = live().filter((s) => state.slots[s.id].term === t.code);
           const hours = here.reduce((n, s) => n + slotHours(s), 0);
+          // Classes already signed up for count toward the limit too.
+          const most = D.isSummer(t.code) ? PACE.summer : PACE.classes;
+          const added = here.filter((s) => slotHours(s) > 1).length;
+          const count = added + COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === t.code && c.hours > 1).length;
           if (AWAY[t.code] && !here.length) {
             return h("section", { class: "card term away" },
               h("div", { class: "term-top" }, h("h3", null, AWAY[t.code])),
@@ -1308,6 +1316,7 @@
             h("div", { class: "term-top" }, h("h3", null, t.name), h("span", null, h("b", null, hours), hours === 1 ? " Hour" : " Hours")),
             h("div", { class: "term-body" },
               hours > 18 ? h("p", { class: "alert" }, "That's a heavy semester. Consider moving a class.") : null,
+              most && added && count > most ? h("p", { class: "alert" }, `That's ${plural(count, "class", "es")}, more than the ${most} you picked.`) : null,
               here.length ? here.map((s) => slotCard(s, t.code)) : h("p", { class: "empty" }, /Summer/.test(t.name) ? "Nothing planned. Move a class here to lighten another semester." : "Nothing planned.")));
         })),
         h("p", { class: "fine" }, "OSU hasn't posted every future semester, so later classes may change."),
@@ -1733,7 +1742,7 @@
   }
 
   const VIEWS = { left: viewLeft, schedule: viewSchedule, plan: viewPlan, classes: viewClasses, audit: viewAudit, privacy: viewPrivacy };
-  const tab = () => (location.hash === "#privacy" ? "privacy" : NEW ? "audit" : VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "left");
+  const tab = () => (location.hash === "#privacy" ? "privacy" : NEW ? "audit" : Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : "left");
   // Redrawing replaces every button, so keyboard focus goes back to the same spot, or to the page if that spot is gone.
   function focusSpot(same) {
     const el = document.activeElement;

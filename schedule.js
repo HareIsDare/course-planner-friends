@@ -377,15 +377,36 @@ window.SCHEDULE_READER = (() => {
 
   // ---------- Text ----------
   // Works with class numbers, like 10468, and with a schedule copied from BuckeyeLink.
+  // A schedule copied from BuckeyeLink has times or dates in it, along with room numbers and years.
+  // Anything else is a list the student typed, where every number that isn't a course number or a year is a class number.
+  const PASTED = /\d:\d\d|\b\d\d?\/\d\d?\/\d{2,4}\b/;
+  function typedList(text, courses, keys) {
+    const subjects = new Set(keys.map((k) => k.split(" ")[0]));
+    const ids = new Set(keys.flatMap((k) => courses[k].sections.map((s) => s.id)));
+    const listed = (code) => keys.some((k) => k === code || k.startsWith(`${code}.`));
+    const unknown = [];
+    const rest = text.toUpperCase().replace(/\b(?:SPRING|SUMMER|AUTUMN|FALL)\s*20\d\d\b/g, " ")
+      .replace(/\b([A-Z]{2,8})\s*(\d{4}(?:\.\d+)?[A-Z]?)\b/g, (all, subject, number) => {
+        const code = `${subject} ${number}`;
+        if (!subjects.has(subject)) return all;
+        if (listed(code) || listed(code.replace(/(?:\.\d+)?[A-Z]?$/, ""))) return " ";
+        if (ids.has(number)) return all; // "CSE 6594" means class number 6594.
+        unknown.push(code);
+        return " ";
+      });
+    return { numbers: new Set(rest.match(/\b\d{4,5}\b/g) ?? []), unknown };
+  }
   function readText(text, courses) {
     const keys = Object.keys(courses);
     const named = [...text.toUpperCase().matchAll(/\b([A-Z]{2,8})\s*(\d{4}(?:\.\d+)?[A-Z]?)\b/g)].map((m) => ({ key: `${m[1]} ${m[2]}`, at: m.index })).filter((x) => keys.includes(x.key));
     const codes = new Set(named.map((x) => x.key));
-    const numbers = new Set(text.match(/\b\d{4,5}\b/g) ?? []);
+    const typed = PASTED.test(text) ? null : typedList(text, courses, keys);
+    const numbers = typed?.numbers ?? new Set(text.match(/\b\d{4,5}\b/g) ?? []);
     const found = [];
     const add = (key, options) => { if (!found.some((f) => f.key === key && options.every((o) => f.options.includes(o)))) found.push({ key, score: 1, options }); };
     for (const key of keys) {
-      if (codes.size && !codes.has(key)) continue;
+      // In a paste, a room number can look like a class number, so only the courses it names are searched.
+      if (!typed && codes.size && !codes.has(key)) continue;
       for (const s of courses[key].sections) if (numbers.has(s.id)) { add(key, [s.id]); numbers.delete(s.id); }
     }
     // Without a class number, the time, days and room have to point to a section.
@@ -401,7 +422,8 @@ window.SCHEDULE_READER = (() => {
       if (fit.length) { add(key, fit.map((s) => s.id)); found[found.length - 1].byTime = true; }
     });
     if (!found.length) throw new ScheduleError("No classes were found in that text. Try your class numbers, like 10468, separated by spaces.");
-    const missed = codes.size ? [...codes].filter((k) => !found.some((f) => f.key === k)) : [...numbers];
+    const empty = [...codes].filter((k) => !found.some((f) => f.key === k));
+    const missed = typed ? [...numbers, ...empty, ...new Set(typed.unknown)] : empty;
     return { found: found.map(({ byTime, ...f }) => f), unread: [], missed };
   }
 
