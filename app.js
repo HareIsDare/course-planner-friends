@@ -177,6 +177,17 @@
     return Object.keys(DATA.terms[term]?.courses ?? {}).filter((k) => k === option || base(k) === option);
   }
 
+  // The planner gets every class in some subjects, and only the classes its lists name in the rest.
+  // OSU may well offer a class it never asked about, so the page can't say that one isn't offered.
+  const ASKED = new Set([...window.REQUIREMENTS.fetchSubjects, ...window.REQUIREMENTS.majorSubjects]);
+  const NAMED = new Set([...window.REQUIREMENTS.requirements, ...(window.REQUIREMENTS.otherMajors ?? [])].flatMap((r) => r.options ?? []));
+  function notHere(code, term) {
+    const subject = code.split(" ")[0];
+    if (ASKED.has(subject) || NAMED.has(code) || NAMED.has(base(code)) || posted.some((t) => keysFor(code, t).length)) return `Not Offered in ${termName(term)}`;
+    const some = posted.some((t) => Object.keys(DATA.terms[t].courses).some((k) => k.startsWith(`${subject} `)));
+    return `No Class Times for ${some ? code : subject} in This Planner`;
+  }
+
   // ---------- Requirements ----------
   const doneCodes = PLAN.have;
   const nowCodes = PLAN.now;
@@ -765,7 +776,7 @@
             slot ? chip(`In Your Plan: ${termName(state.slots[slot.id].term)}`, "solid") : null,
             slot && isIdea(slot) ? chip("Suggested", "tint") : null,
             forSpec(key) ? chip("For Your Specialization", "good") : null,
-            c ? chip(hoursOf(c)) : chip(`Not Offered in ${termName(ui.term)}`, "warn"),
+            c ? chip(hoursOf(c)) : chip(notHere(key, ui.term), "warn"),
             readyChip(ready),
             ways.length ? chip(waysOpen ? `Online: ${waysOpen} of ${plural(ways.length, "Section")} Open` : "Online: Full", waysOpen ? "web" : "warn") : null,
             c && !onlyOnline() ? openCount ? chip(`${openCount} of ${plural(usable.length, "Section")} Open`) : chip("No Open Seats", "warn") : null,
@@ -1413,7 +1424,7 @@
         h("b", null, v.course ? classLink(v.course, term) : cap(s.req.name)),
         h("small", null, v.course ? `${cap(s.req.name)}${isIdea(s) ? ", Suggested" : ""}` : "Not Picked Yet"),
         ready && ready.state !== "ok" ? h("small", { class: "bad" }, ready.text) : null,
-        missing ? h("small", { class: "bad" }, `Not Offered in ${termName(term)}`) : null,
+        missing ? h("small", { class: "bad" }, notHere(v.course, term)) : null,
         h("div", { class: "slot-act" },
           h("select", { id: `t-${s.id}`, "aria-label": `Semester for ${v.course ?? s.req.name}`, onchange: (e) => { v.term = e.target.value; save(); render(`t-${s.id}`); } },
             REQ.planTerms.filter((t) => !AWAY[t.code] || t.code === term).map((t) => h("option", { value: t.code, selected: t.code === term }, t.name))),

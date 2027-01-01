@@ -127,6 +127,18 @@ test("good data is saved, and the page asks for the new files", async () => {
 test("a subject with no classes gets an empty file, not a missing one", async () => {
   assert.match(await file("data/subjects/DANCE.js"), /"subject":"DANCE","terms":{}/);
 });
+test("a subject with no classes is named at the end, without failing the run", async () => {
+  const notes = [];
+  assert.deepEqual(await run(JAN, { note: (n) => notes.push(n) }), { changed: false, problems: [] });
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /DANCE.*misspelled/);
+});
+test("no subject is called misspelled when OSU is down", async () => {
+  osu.down = true;
+  const notes = [];
+  await run(JAN, { note: (n) => notes.push(n) });
+  assert.deepEqual(notes, []);
+});
 test("nothing is written when only the date moved", async () => {
   const old = await everything();
   osu.seatDate = "15-Jan-2027";

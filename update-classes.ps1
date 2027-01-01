@@ -197,6 +197,7 @@ $null = New-Item -ItemType Directory -Force -Path $subjectDir
 $names = @($req.majorSubjects)
 $titles = [ordered]@{}
 $have = @{}
+$empty = @()
 $n = 0
 foreach ($name in $names) {
   $n++
@@ -230,6 +231,7 @@ foreach ($name in $names) {
   }
   # A subject with no classes still gets an empty file, so the page can tell it from one that didn't load.
   $have["$name.js"] = $true
+  if (-not $byTerm.Count) { $empty += $name }
   $text = ConvertTo-Json ([ordered]@{ subject = $name; terms = $byTerm }) -Depth 12 -Compress
   [IO.File]::WriteAllText((Join-Path $subjectDir "$name.js"), "(window.SUBJECTS ??= []).push($text);`n", (New-Object Text.UTF8Encoding($false)))
 }
@@ -238,4 +240,6 @@ if ($titles.Count -lt 200) { throw 'OSU returned too few classes, so the lists f
 # Subjects the planner no longer uses are removed, so nothing old is shown.
 Get-ChildItem $subjectDir -Filter '*.js' | Where-Object { -not $have[$_.Name] } | Remove-Item
 Write-Host "  $($have.Count) subjects, $($titles.Count) courses"
+# A misspelled subject brings back nothing and looks the same as one with no classes this time.
+foreach ($name in $empty) { Write-Host "CHECK THIS: No classes came back for $name. It may be misspelled in ""majorSubjects"" in data\requirements.js, or OSU may have no $name classes right now." -ForegroundColor Yellow }
 Write-Host 'Done. Reload the planner to see the changes.'

@@ -594,7 +594,7 @@ function seatDate(text) {
   return Number.isNaN(time) ? null : time;
 }
 
-export async function refresh({ root, src = SOURCES, now = new Date(), only = null, force = false, log = console.log }) {
+export async function refresh({ root, src = SOURCES, now = new Date(), only = null, force = false, log = console.log, note = log }) {
   // Problems never stop good data from being saved, but they do make the run fail so someone looks.
   const problems = [];
   const REQ = readData(await readFile(join(root, "data/requirements.js"), "utf8"), PREFIX.requirements);
@@ -686,6 +686,12 @@ export async function refresh({ root, src = SOURCES, now = new Date(), only = nu
   }
   if (changed.length) await stampPage(root);
   log(`${calls} requests`);
+  // A misspelled subject brings back nothing and looks the same as one with no classes this time, so this only says so
+  // and never fails the run. When OSU sent nothing new there's nothing to tell it by.
+  const fresh = codes.some((c) => ordered[c] !== old.terms[c]);
+  for (const name of fresh ? REQ.majorSubjects.filter((s) => !codes.some((c) => ordered[c].subjects[s])) : []) {
+    note(`No classes came back for ${name}. It may be misspelled in "majorSubjects" in data/requirements.js, or OSU may have no ${name} classes right now.`);
+  }
   return { changed: changed.length ? changed : false, problems };
 }
 
@@ -699,9 +705,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   const only = args.includes("--term") ? args[args.indexOf("--term") + 1].split(",") : null;
   if (only && !only.every((t) => /^1\d\d[248]$/.test(t))) throw new Error("--term needs a code like 1272");
-  const { changed, problems } = await refresh({ root: join(dirname(fileURLToPath(import.meta.url)), ".."), only, force: args.includes("--force") });
+  const notes = [];
+  const { changed, problems } = await refresh({ root: join(dirname(fileURLToPath(import.meta.url)), ".."), only, force: args.includes("--force"), note: (n) => notes.push(n) });
   console.log(changed ? `Updated: ${inWords(changed)}` : "Nothing changed.");
   if (changed && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `changed=${inWords(changed)}\n`);
   for (const p of problems) console.log(process.env.GITHUB_ACTIONS ? `::error::${p}` : `PROBLEM: ${p}`);
+  for (const n of notes) console.log(process.env.GITHUB_ACTIONS ? `::warning::${n}` : `CHECK THIS: ${n}`);
   if (problems.length) process.exitCode = 1;
 }

@@ -384,6 +384,26 @@ test("typed class numbers add to a schedule, while a picture or a paste replaces
   assert.ok(Object.keys(boxes(pasted.tab)).length > 2 && Object.values(boxes(pasted.tab)).every((v) => !v));
 });
 
+test("a class the planner never asked OSU about isn't called not offered", async () => {
+  // What the page says, on What I Need and on the plan, about a class with no times this semester.
+  const says = async (code, courses = classes()) => {
+    const needs = [{ group: "Business Core", name: "Class", path: `Business Core > ${code}`, n: 1, codes: [code], ranges: [] }];
+    const tab = open({ audit: { audit: { program: "Business Administration", courses: [], needs, met: [], ge: [], geDone: [], reader: 2 }, grades: { repeated: [] } } }, { courses, hash: "#left" });
+    const find = () => /Not Offered in Spring 2027|No Class Times for .*? in This Planner/.exec(tab.text())?.[0];
+    const row = find();
+    await moveTo(tab, "n-business-core-class-1", "1272");
+    assert.equal(find(), row, `${code} on the plan`);
+    return row;
+  };
+  const some = { ...classes(), "ZZZGEO 1900": classes()["MATH 1151"] };
+  const { "ENGLISH 1110": gone, ...noEnglish } = classes();
+  assert.equal(await says("ZZZBUS 3230"), "No Class Times for ZZZBUS in This Planner");
+  assert.equal(await says("ZZZGEO 5900", some), "No Class Times for ZZZGEO 5900 in This Planner");
+  // The planner did ask about these, so they really aren't offered.
+  assert.equal(await says("MATH 5801"), "Not Offered in Spring 2027");
+  assert.equal(await says("ENGLISH 1110", noEnglish), "Not Offered in Spring 2027");
+});
+
 test("the note about majors comes from the list of majors", () => {
   const four = [{ name: "computer science", short: "CSE", match: "comput" }, { name: "math", match: "math" }, { name: "physics", match: "physics" }, { name: "engineering", match: "engineering" }];
   assert.match(open({}, { majors: four, hash: "#audit" }).text(), /Built Mainly for CSE, Math, Physics and Engineering\. It's made for/);
