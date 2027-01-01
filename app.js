@@ -43,7 +43,9 @@
   const AUDIT = SAVED?.audit ?? (OWN ? window.MY_AUDIT : { courses: [] });
   // Other majors use extra class lists, which load before anything is worked out.
   // So do schedules with a class from one of those lists.
-  const needsLists = () => Object.entries(readPicks(read(KEYS.state)?.picks) ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]));
+  const needsLists = () => Object.entries(readPicks(read(KEYS.state)?.picks) ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]))
+    // A class can also be in the plan with no time picked.
+    || Object.values(read(KEYS.state)?.slots ?? {}).some((v) => typeof v?.course === "string" && DATA.terms[v.term] && !Object.keys(DATA.terms[v.term].courses).some((k) => k === v.course || D.base(k) === v.course));
   const ELSEWHERE = needsLists();
   if ((AUDIT.needs || ELSEWHERE) && !D.hasSubjects()) { D.loadSubjects().then(start); return; }
   const NEW = !SAVED && !OWN;
@@ -316,12 +318,19 @@
     const held = SLOTS.find((s) => state.slots[s.id].course && base(state.slots[s.id].course) === base(key));
     return held?.req ?? null;
   }
-  // A class fills one requirement only. Asks before a pick would take it away from another one.
-  function okToMove(key, reqId) {
+  // A class fills one requirement only, and a full requirement has to give one up. Asks before a pick would do either.
+  function okToMove(key, reqId, term) {
     const held = reqForCourse(key);
+    const spots = SLOTS.filter((s) => s.req.id === reqId);
+    // With more than one spot, all full and none picked with Change, assign replaces the one in that semester, or the first.
+    const full = spots.length > 1 && spots.every((s) => state.slots[s.id].course && base(state.slots[s.id].course) !== base(key) && s.id !== ui.slot);
+    const out = full ? spots.find((s) => state.slots[s.id].term === term) ?? spots[0] : null;
+    const swap = out && !isIdea(out) ? `${cap(out.req.name)} is full. Replace ${state.slots[out.id].course} with ${key}?` : "";
     // A civic literacy spot stays covered by the same class wherever it goes, so nothing is lost there.
-    if (!held || held.id === reqId || (held.overlay && held.options.includes(base(key)))) return true;
-    return confirm(`${key} already counts for ${cap(held.name)}. Move it here? ${cap(held.name)} will need another class.`);
+    const move = held && held.id !== reqId && !(held.overlay && held.options.includes(base(key))) ? cap(held.name) : "";
+    if (!swap && !move) return true;
+    if (!swap) return confirm(`${key} already counts for ${move}. Move it here? ${move} will need another class.`);
+    return confirm(move ? `${swap} ${key} already counts for ${move}, so ${move} will need another class.` : swap);
   }
   function slotHours(s) {
     const v = state.slots[s.id];
@@ -370,7 +379,7 @@
     });
   }
   function addSection(key, s, term, reqId) {
-    if (!okToMove(key, reqId)) return;
+    if (!okToMove(key, reqId, term)) return;
     const c = courseAt(key, term);
     const kept = (state.picks[term] ?? []).filter((p) => {
       const [k, id] = p.split("|");
@@ -383,7 +392,9 @@
     choose(key, reqId, term);
     save();
     say(`${key} added to ${termName(term)}`);
+    const focused = app.contains(document.activeElement);
     render();
+    if (focused) document.querySelector(`#detail button[aria-label="Remove ${key} class ${s.id}"]`)?.focus({ preventScroll: true });
   }
   // Some lectures come with both a lab and a recitation, and you need one of each.
   function missingParts(list) {
@@ -609,7 +620,7 @@
     const key = a.c && (courseAt(code, ui.term) ? code : keysFor(code, ui.term)[0]);
     return [h("div", { class: `verdict ${a.ok ? "yes" : a.unsure ? "unsure" : "no"}` },
       h("b", null, a.title), h("p", null, classLink(code, ui.term), title ? `, ${title.replace(/[.?!]$/, "")}. ` : ". ", a.text),
-      a.req && key ? h("button", { class: "btn", "aria-label": `See times for ${code}`, onclick: () => {
+      a.req && key ? h("button", { type: "button", class: "btn", "aria-label": `See times for ${code}`, onclick: () => {
         ui.req = a.req.id; ui.slot = null; ui.filter = "left"; ui.online = false; ui.seatsOnly = false; ui.readyOnly = false; ui.search = key; ui.open.add(`${a.req.id}|${key}`);
         render();
         const d = document.getElementById("detail");
@@ -625,7 +636,7 @@
       h("div", { class: "need-row" },
         h("input", { type: "search", id: "need", list: "need-list", autocomplete: "off", placeholder: "Try ANTHROP 2200", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); }, onkeydown: (e) => { if (e.key === "Enter") { ui.needNow = true; show(); } } }),
         h("button", { class: "btn main", "aria-label": "Check if I need this class" }, "Check")),
-      h("datalist", { id: "need-list" }, [...KNOWN].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
+      h("datalist", { id: "need-list" }, [...KNOWN].filter(([k]) => readCode(k)).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
       out);
   }
 
@@ -729,9 +740,9 @@
             req.kind === "theme" && c ? c.themes.map((t) => chip(t.replace("GEN Theme: ", ""), "tint")) : null)),
         h("div", { class: "btns" },
           !slot ? h("button", { class: "btn", "aria-label": `Put ${key} in my plan`, onclick: () => {
-            if (!okToMove(key, req.id)) return;
             const spots = SLOTS.filter((s) => s.req.id === req.id);
             const target = spots.find((s) => s.id === ui.slot) ?? spots.find((s) => !state.slots[s.id].course) ?? spots[0];
+            if (!okToMove(key, req.id, state.slots[target.id].term)) return;
             choose(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
           } }, "Put in Plan") : null,
           c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
