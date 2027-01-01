@@ -1,0 +1,33 @@
+// A made-up Business student, for testing. This isn't a real person, and it isn't the full list of Business requirements.
+// Turn it into a PDF with: node scripts/make-audit.mjs docs/business-audit.txt business-audit.pdf
+// scripts/make-audit.mjs explains what each line means.
+#program Business Administration - BUS-BSBA - BSBA
+#totals 2 6 | 1 3 | 13 35 | 0 0
+#gpa 3.2
+
+H Business Administration - BSBA
+C Courses: (2 taken; 1 in progress; 9 remaining)
+0 Business Core (Courses: (4 remaining, 2 taken, 1 in progress))
+1 ECON 2001.01 Principles of Microeconomics (3 hours) | Autumn '25 | B
+1 ACCTMIS 2200 Introduction to Accounting I (3 hours) | Spring '26 | B+
+1 ACCTMIS 2300 Introduction to Accounting II (3 hours) (In Progress) | Autumn '26
+1 BUSFIN 3220 Business Finance (3 hours) remaining
+1 BUSMHR 3200 Managing Individuals in Organizations (3 hours) remaining
+1 BUSML 3250 Principles of Marketing (3 hours) remaining
+1 BUSOBA 3230 Introduction to Operations Management (3 hours) remaining
+0 Finance Specialization (Courses: (5 remaining))
+1 BUSFIN 4211 Corporate Finance (3 hours) remaining
+1 BUSFIN 4221 Investments (3 hours) remaining
+1 Finance Electives - Choose 9 Credit Hours (Courses: (3 remaining))
+
+H New General Education Requirements
+C Courses: (4 remaining)
+0 GE Launch Seminar (Courses: (1 remaining))
+0 Writing and Information Literacy (Courses: (1 remaining))
+0 Theme: Citizenship for a Diverse & Just World (Courses: (1 remaining))
+0 GE Reflection (Courses: (1 remaining))
+
+H General Graduation Requirements
+C Courses: (3 taken or in progress; 13 remaining)
+0 Total Degree Hours (Courses: (13 remaining, 2 taken, 1 in progress))
+1 121 Total Degree Hours (Courses: (13 remaining))

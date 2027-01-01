@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { auditPdf } from "./make-audit.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const code = await Promise.all(["data/requirements.js", "audit.js", "degree.js"].map((f) => readFile(join(REPO, f), "utf8")));
@@ -218,4 +219,20 @@ test("the lists in data/requirements.js are filled in right", () => {
     for (const c of l.options) assert.match(c, /^[A-Z]{2,10} \d{4}(\.\d{1,2})?[A-Z]{0,2}$/, `a class in ${p.major}, ${l.name}`);
     for (const [subject, from, to] of l.ranges ?? []) assert.ok(/^[A-Z]{2,10}$/.test(subject) && from <= to, `a range in ${p.major}, ${l.name}`);
   }
+});
+
+test("the made-up Business audit works once Business is added", async () => {
+  const bytes = new Uint8Array(auditPdf(await readFile(join(REPO, "docs/business-audit.txt"), "utf8")));
+  const file = { name: "audit.pdf", size: bytes.length, arrayBuffer: async () => bytes.buffer };
+  const page = load();
+  page.REQUIREMENTS.majors = FOUR;
+  await assert.rejects(page.AUDIT_READER.read(file), { message: /for Business Administration/ });
+  page.REQUIREMENTS.majors = [...FOUR, { name: "business", match: "\\bbusiness" }];
+  page.REQUIREMENTS.published = [{ major: "^Business", lists: [{ in: "Finance", name: "Finance Elective", hours: 3, options: ["BUSFIN 4224", "BUSFIN 4225"] }] }];
+  const { audit, facts } = await page.AUDIT_READER.read(file);
+  const count = (status) => audit.courses.filter((c) => c.status === status).length;
+  assert.deepEqual([count("done"), count("in-progress"), facts.open.got], [facts.taken.courses, facts.now.courses, facts.open.want]);
+  const { left } = build(page, audit);
+  assert.ok(left.some((r) => r.options.join() === "BUSOBA 3230"));
+  assert.equal(left.find((r) => r.name === "Finance Electives").options.join(), "BUSFIN 4224,BUSFIN 4225");
 });

@@ -38,11 +38,12 @@ Plain JavaScript, HTML and CSS, about 4,000 lines, with no libraries and no serv
 The planner is built mainly for computer science, math, physics and engineering majors. Other majors may not work yet, but the code is open source, so you can add yours:
 
 1. Fork this repository.
-2. In `audit.js`, add a word from your major's name to `MAJORS`, so audits for it are accepted.
-3. In `data/requirements.js`, add your major's subjects to `majorSubjects`, so their classes load. If your audit leaves elective lists unnamed, add them under `published`. The Math and Physics entries are good examples.
-4. Double-click `Update classes.cmd` to download the classes for those subjects.
-5. Try it with your own audit on your own computer. Never commit an audit PDF or anything copied from one.
-6. Open a pull request that says which major you added and what you checked.
+2. In `data/requirements.js`, add your major to `majors` and its subjects to `majorSubjects`. If audits leave its elective lists unnamed, add them under `published`.
+3. Run `node scripts/refresh-data.mjs` to download the classes.
+4. Test it with a made-up audit. Never commit a real one.
+5. Put your copy online with GitHub Pages and share it. This one stays with the majors above.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) shows every step, with Business as the example.
 
 ## How the data stays fresh
 
