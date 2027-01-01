@@ -534,7 +534,6 @@ window.RATINGS = {
 "Todd M Suddeth":{"id":3148544,"sure":["PUBAFRS 2170"],"likely":["PUBAFRS"]},
 "Tony Nance":{"id":959313,"sure":[],"likely":["MATH"]},
 "Tonya Lee Forsythe":{"id":1775017,"sure":["COMM 2110"],"likely":["COMM"]},
-"Torey Hilbert":{"id":2991297,"sure":[],"likely":["STAT"]},
 "Treva Blaine Lindsey":{"id":2308797,"sure":["WGSST 2230"],"likely":["WGSST"]},
 "Tricia Lynn Petras":{"id":2749952,"sure":[],"likely":["PUBAFRS"]},
 "Vicki LYNN Garrett":{"id":2292494,"sure":["ENR 2300"],"likely":["ENR"]},
