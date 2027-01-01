@@ -1,0 +1,197 @@
+// Runs the whole page with a small stand-in for the browser, made-up classes and made-up students. Nothing goes online.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
+const code = await Promise.all(["data/requirements.js", "audit.js", "degree.js", "schedule.js", "app.js"].map((f) => readFile(join(REPO, f), "utf8")));
+const REQ = JSON.parse(code[0].slice(code[0].indexOf("{")).trim().replace(/;$/, ""));
+
+// Every class a CSE plan can name, each with one section at its own time.
+function classes() {
+  const codes = [...new Set([...REQ.requirements.flatMap((r) => r.options), "CSE 3461", "CSE 3241"])].sort();
+  const hours = new Map(REQ.requirements.flatMap((r) => r.options.map((o) => [o, r.slots[0].hours])));
+  return Object.fromEntries(codes.map((k, i) => [k, { title: k, min: hours.get(k) ?? 3, max: hours.get(k) ?? 3, prereq: "", themes: [], ge: [], sections: [{ id: String(10001 + i), type: "Lecture", mode: "In Person", seats: [0, 40, 0], auto: [], teachers: [], meetings: [{ days: "MTWRF"[i % 5], start: `${1 + (Math.floor(i / 5) % 9)}:00 pm`, end: `${1 + (Math.floor(i / 5) % 9)}:55 pm`, from: "2027-01-11", to: "2027-04-26" }] }] }]));
+}
+const idOf = (key) => classes()[key].sections[0].id;
+const took = (code, hours, grade = "A") => ({ code, title: code, hours, term: "Spring 2026", status: "done", grade });
+const taking = (code, hours) => ({ code, title: code, hours, term: "Autumn 2026", status: "in-progress" });
+const audit = (courses) => ({ program: "BS Computer Science and Engineering", courses });
+
+// Just enough of a browser for app.js: elements, events, saved data and the address.
+class El {
+  constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), children: [], attrs: {}, listeners: {}, style: {}, dataset: {}, parentElement: null, value: "", checked: false, disabled: false }); this.classList = { add() {}, remove() {}, toggle() {} }; }
+  append(...kids) { for (const k of kids) { const el = typeof k === "string" || typeof k === "number" ? { text: String(k), children: [] } : k; el.parentElement = this; this.children.push(el); } }
+  replaceChildren(...kids) { this.children = []; this.append(...kids); }
+  after() {}
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "value") this.value = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(type, f) { (this.listeners[type] ??= []).push(f); }
+  contains() { return false; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  focus() {}
+  scrollIntoView() {}
+  showModal() {}
+  get textContent() { return this.text ?? this.children.map((c) => (c instanceof El ? c.textContent : c.text)).join(""); }
+  set textContent(v) { this.children = []; this.append(String(v)); }
+}
+const walk = (el) => [el, ...el.children.filter((c) => c instanceof El).flatMap(walk)];
+
+function open(saved = {}, { hash = "", courses = classes(), read } = {}) {
+  const store = new Map(Object.entries(saved).map(([k, v]) => [`degree-planner-${k}`, typeof v === "string" ? v : JSON.stringify(v)]));
+  const tab = { hash, errors: [] };
+  const load = () => {
+    const roots = Object.fromEntries(["app", "foot", "live"].map((id) => [id, new El("div")]));
+    const location = { hash: tab.hash, search: "", hostname: "example.test", pathname: "/", reload: () => { tab.hash = location.hash; tab.again = true; } };
+    const globals = {};
+    const page = vm.createContext({
+      console: { error() {} }, TextDecoder, Response, Blob, DecompressionStream, URL, URLSearchParams, setTimeout, location,
+      history: { replaceState: (a, b, url) => { location.hash = url; } },
+      localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+      document: {
+        activeElement: null, body: new El("body"), createElement: (t) => new El(t), querySelector: () => null, querySelectorAll: () => [],
+        getElementById: (id) => roots[id] ?? walk(roots.app).find((e) => e.attrs.id === id) ?? null,
+      },
+      addEventListener: (type, f) => { globals[type] = f; }, matchMedia: () => ({ matches: false }), scrollTo() {}, confirm: () => true,
+    });
+    page.window = page;
+    page.CLASSES = { fetched: "2026-12-28T00:00:00Z", terms: { 1272: { name: "Spring 2027", courses: structuredClone(courses) } } };
+    for (const c of code.slice(0, 4)) vm.runInContext(c, page);
+    if (read) page.AUDIT_READER.read = async () => read();
+    page.DEGREE.loadSubjects = async () => {}; // There are no extra class lists here.
+    vm.runInContext(code[4], page);
+    Object.assign(tab, { page, roots, location, globals });
+  };
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((next) => setImmediate(next)); if (tab.again) { tab.again = false; load(); } };
+  const all = () => walk(tab.roots.app);
+  const event = (el, extra) => ({ preventDefault() {}, stopPropagation() {}, currentTarget: el, target: el, detail: 1, ...extra });
+  Object.assign(tab, {
+    all,
+    byId: (id) => all().find((e) => e.attrs.id === id),
+    find: (test) => all().filter(test),
+    button: (label) => all().find((e) => e.tagName === "BUTTON" && (e.textContent === label || e.attrs["aria-label"] === label)),
+    text: () => tab.roots.app.textContent,
+    saved: (name) => JSON.parse(store.get(`degree-planner-${name}`) ?? "null"),
+    go: (to) => { tab.location.hash = `#${to}`; tab.hash = `#${to}`; tab.globals.hashchange(); },
+    async click(el) { for (const f of el.listeners.click ?? []) f(event(el)); await settle(); },
+    async change(el, value) { if (typeof value === "boolean") el.checked = value; else el.value = value; for (const f of el.listeners.change ?? []) f(event(el)); await settle(); },
+    async input(el, value) { el.value = value; for (const f of el.listeners.input ?? []) f(event(el)); },
+    async submit(el) { for (const f of el.listeners.submit ?? []) f(event(el)); for (let i = 0; i < 40; i++) await settle(); },
+  });
+  load();
+  return tab;
+}
+
+// Where the Semester Plan page shows each class.
+function shown(tab) {
+  tab.go("plan");
+  return Object.fromEntries(tab.find((e) => e.tagName === "SELECT" && /^t-/.test(e.attrs.id ?? "")).map((s) => [s.attrs.id.slice(2), s.children.find((o) => o.attrs.selected)?.attrs.value]));
+}
+const moveTo = (tab, slot, term) => { tab.go("plan"); return tab.change(tab.byId(`t-${slot}`), term); };
+
+const BEFORE = audit([took("MATH 1151", 5), took("CSE 1223", 3), took("ENGR 1181", 2), took("ENGLISH 1110", 3), taking("CSE 2221", 4)]);
+const AFTER = audit([took("MATH 1151", 5), took("CSE 1223", 3), took("ENGR 1181", 2), took("ENGLISH 1110", 3)]);
+
+async function newerAudit(tab, result, track) {
+  tab.go("audit");
+  await tab.change(tab.byId("agree"), true);
+  for (const f of tab.byId("file").listeners.change) f({ target: { files: [{ name: "audit.pdf" }] } });
+  for (let i = 0; i < 5; i++) await new Promise((next) => setImmediate(next));
+  if (track) await tab.change(tab.byId("wish"), track);
+  await tab.click(tab.button("Use This Audit"));
+}
+
+test("a failed class keeps hand moves and moves only what it broke", async () => {
+  let next = BEFORE;
+  const tab = open({ audit: { audit: BEFORE, grades: null }, marked: ["ge-arts"] }, { read: () => ({ audit: structuredClone(next), grades: { repeated: [] } }) });
+  const first = shown(tab);
+  assert.equal(first["s-2231"], "1272", "Software II is planned right after Software I");
+  // Two hand moves: a General Education class to a summer, and a math class later.
+  await moveTo(tab, "s-history", "1284");
+  await moveTo(tab, "s-2568", "1302");
+  const mine = shown(tab);
+  next = AFTER;
+  await newerAudit(tab, next);
+  const now = shown(tab);
+  assert.equal(now["s-history"], "1284", "the General Education class stays where it was put");
+  assert.equal(now["s-2568"], "1302", "the later math class stays where it was put");
+  assert.ok(now["s-2231"] > now["s-2221"], `Software II (${now["s-2231"]}) comes after Software I (${now["s-2221"]})`);
+  assert.ok(now["s-2321"] > now["s-2221"], "Foundations I comes after Software I");
+  assert.equal(now["s-2221"], "1272", "the class to retake comes first");
+  assert.deepEqual(tab.saved("marked"), ["ge-arts"], "marks stay");
+  // Only what had to move did.
+  for (const [slot, term] of Object.entries(mine)) if (now[slot] !== term) assert.ok(!["s-history", "s-2568", "s-calc1"].includes(slot), slot);
+  assert.match(tab.byId("shifted").textContent, /CSE 2221 is needed again.*CSE 2231.*moved to a different semester/);
+  await tab.click(tab.button("OK"));
+  assert.ok(!tab.byId("shifted"), "the note goes once it's read");
+});
+
+test("a newer audit where the classes were passed moves nothing and says nothing", async () => {
+  let next = BEFORE;
+  const tab = open({ audit: { audit: BEFORE, grades: null } }, { read: () => ({ audit: structuredClone(next), grades: { repeated: [] } }) });
+  await moveTo(tab, "s-history", "1284");
+  const mine = shown(tab);
+  next = audit([...AFTER.courses, took("CSE 2221", 4)]);
+  await newerAudit(tab, next);
+  const now = shown(tab);
+  for (const [slot, term] of Object.entries(now)) assert.equal(term, mine[slot], slot);
+  assert.ok(!tab.byId("shifted"));
+});
+
+test("a failed class with a new specialization in the same upload still keeps hand moves", async () => {
+  for (const spec of REQ.specializations) {
+    let next = BEFORE;
+    const tab = open({ audit: { audit: BEFORE, grades: null } }, { read: () => ({ audit: structuredClone(next), grades: { repeated: [] } }) });
+    await moveTo(tab, "s-history", "1284");
+    await moveTo(tab, "s-2568", "1302");
+    next = AFTER;
+    await newerAudit(tab, next, spec.id);
+    const now = shown(tab);
+    assert.equal(now["s-history"], "1284", `${spec.id}: the General Education class stays`);
+    assert.equal(now["s-2568"], "1302", `${spec.id}: the math class stays`);
+    assert.ok(now["s-2231"] > now["s-2221"], `${spec.id}: Software II comes after Software I`);
+  }
+});
+
+test("Calculus II is done with MATH 1152 or 4181H", () => {
+  for (const math of ["MATH 1152", "MATH 4181H", "MATH 1172"]) {
+    const tab = open({ audit: { audit: audit([took("MATH 1151", 5), took(math, 5)]), grades: null } });
+    assert.ok(!("s-calc2" in shown(tab)), `${math} counts`);
+  }
+  const tab = open({ audit: { audit: audit([took("MATH 1151", 5)]), grades: null } });
+  assert.ok("s-calc2" in shown(tab), "still planned without one");
+});
+
+test("a semester off takes no classes from What I Need, the schedule or a saved pick", async () => {
+  const off = { audit: { audit: audit([took("MATH 1151", 5), took("CSE 1223", 3), took("ENGR 1181", 2)]), grades: null }, pace: { off: ["1272"] } };
+  const tab = open(off);
+  tab.go("left");
+  for (const b of tab.find((e) => e.attrs["aria-label"]?.startsWith("See times for "))) await tab.click(b);
+  const rows = tab.find((e) => e.textContent === "You Have This Semester Off");
+  assert.ok(rows.length > 0, "the rows say why there's no button");
+  assert.equal(tab.find((e) => e.tagName === "BUTTON" && /^Add .* class /.test(e.attrs["aria-label"] ?? "")).length, 0);
+  tab.go("schedule");
+  assert.ok(!tab.byId("upload-open"), "no upload");
+  tab.globals.paste({ clipboardData: { files: [{ type: "image/png" }] }, preventDefault() {} });
+  await new Promise((next) => setImmediate(next));
+  assert.ok(!tab.byId("upload") && !tab.byId("schedule-review"), "a pasted picture does nothing");
+  // A saved time for a class that isn't in any spot is shown with a warning, not as if it were planned.
+  const extra = "MATH 1151"; // Already passed, so no spot in the plan holds it.
+  const kept = open({ ...off, v1: { slots: {}, picks: { 1272: [`${extra}|${idOf(extra)}`] }, away: "1272" } });
+  kept.go("schedule");
+  assert.match(kept.text(), /You Have This Semester Off\. MATH 1151 isn't part of your plan/);
+  // The same pages without the semester off still add classes.
+  const on = open({ audit: off.audit });
+  on.go("left");
+  for (const b of on.find((e) => e.attrs["aria-label"]?.startsWith("See times for "))) await on.click(b);
+  // The class filled in for that term can be taken out and added back.
+  await on.click(on.find((e) => e.tagName === "BUTTON" && /^Remove .* class /.test(e.attrs["aria-label"] ?? ""))[0]);
+  assert.ok(on.find((e) => e.tagName === "BUTTON" && /^Add .* class /.test(e.attrs["aria-label"] ?? "")).length > 0);
+  on.go("schedule");
+  assert.ok(on.byId("upload-open"));
+});

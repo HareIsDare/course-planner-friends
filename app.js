@@ -98,7 +98,16 @@
     return base;
   }
   const sameClass = (a, b) => Boolean(a && b) && D.base(a) === D.base(b);
-  let state = loadState();
+  // The note about moved classes, and how the plan stood before a newer audit, both come back with a saved plan.
+  function withNotes(next) {
+    const saved = read(KEYS.state);
+    const was = saved?.check;
+    if (Array.isArray(was?.ids) && Array.isArray(was.early) && was.load && was.at) next.check = was;
+    const note = saved?.shifted;
+    if (note) next.shifted = { back: texts(note.back), moved: texts(note.moved), from: texts([note.from])[0] ?? "", to: texts([note.to])[0] ?? "" };
+    return next;
+  }
+  let state = withNotes(loadState());
   let unsaved = false; // The page says so while the browser won't save.
   function save() {
     up.undo = null; // Undo would also take back anything changed after the upload.
@@ -308,6 +317,28 @@
 
   // Classes the planner chose by itself to fill the coming semester. Any of them can be swapped.
   const isIdea = (s) => PLAN.filled.includes(s.id) && state.slots[s.id].course === PLAN.plan[s.id].course;
+
+  // ---------- A plan that no longer works ----------
+  // Hours a slot adds to its semester. A spare spot that a bigger class already covers adds none.
+  const size = (id, v) => { const s = SLOTS.find((x) => x.id === id); return s && live().includes(s) ? slotHours({ ...s, id }) : 0; };
+  const nameOf = (id) => state.slots[id].course ?? cap(SLOTS.find((s) => s.id === id).req.name);
+  // Moves only what newly stopped working, and keeps a note of it for the student.
+  function mendPlan(was, more) {
+    const from = was.end ?? endTerm();
+    const next = D.mend(DATA, PLAN, state.slots, was, size, more);
+    state.slots = next.slots;
+    if (next.moved.length || next.back.length) state.shifted = { back: next.back.map(nameOf), moved: next.moved.map(nameOf), from, to: endTerm() };
+  }
+  function shiftedNote() {
+    const n = state.shifted;
+    if (!n) return null;
+    const many = (list) => listText(list.length > 6 ? [...list.slice(0, 5), `${list.length - 5} more`] : list);
+    return h("p", { class: "alert", id: "shifted" }, h("b", null, "Your Plan Changed. "),
+      n.back.length ? `${many(n.back)} ${n.back.length > 1 ? "are" : "is"} needed again. ` : "",
+      n.moved.length ? `${many(n.moved)} moved to a different semester, so prereqs and semester limits still work. Everything else is where you left it. ` : "",
+      n.to && n.from && n.to !== n.from ? `Your plan now ends in ${termName(n.to)} instead of ${termName(n.from)}. ` : "",
+      h("button", { class: "linkbtn", onclick: () => { delete state.shifted; save(); render(); } }, "OK"));
+  }
 
   // ---------- Schedule ----------
   // A class planned in another semester keeps its old time saved, but it doesn't show here.
@@ -624,7 +655,9 @@
         h("small", null, `${s.type}${session}, Class ${s.id}`, s.meetings[0]?.place && times.length ? `, ${s.meetings[0].place}` : ""),
         clash ? h("small", { class: "bad" }, `Overlaps ${clash.key} in your schedule`) : null),
       seatMeter(s),
-      h("div", { class: "act" }, hasKids
+      h("div", { class: "act" }, AWAY[ui.term] && !on
+        ? h("small", null, "You Have This Semester Off")
+        : hasKids
         ? h("small", null, hasKids > 1 ? "Pick One of Each Below" : "Pick a Time Below")
         : on
           ? h("button", { class: "btn", onclick: () => dropCourse(key, ui.term), "aria-label": `Remove ${key} class ${s.id}` }, "Remove")
@@ -856,6 +889,7 @@
         !NEXT && !takes(ui.term) ? emptyNote() : null,
         SLOTS.length ? h("p", { class: "soft pace-line" }, "Can't take classes some semesters? ", h("a", { href: "#plan", onclick: goPace }, "Mark them off"), ".") : null,
         newAuditTip(),
+        shiftedNote(),
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
         STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
         transferTip(),
@@ -939,7 +973,7 @@
   const up = { open: false, busy: false, problem: "", text: "", read: null, undo: null };
   const timed = (s) => realMeetings(s).length > 0;
   async function readSchedule(get) {
-    if (up.busy) return;
+    if (up.busy || AWAY[ui.term]) return;
     up.open = true; up.busy = true; up.problem = ""; up.undo = null;
     render();
     try {
@@ -1105,7 +1139,7 @@
     return [
       hero(`${termName(ui.term)} Schedule`, `${plural(keys.length, "class", "es")}, ${plural(hours, "hour")}. Use the class numbers to enroll in BuckeyeLink.`, [
         termCodes.length > 1 ? termSelect() : null,
-        h("button", { class: "btn", id: "upload-open", "aria-expanded": String(up.open), onclick: () => { Object.assign(up, { open: !up.open, read: null, problem: "", undo: null }); render("upload-open"); } }, "Upload My Schedule"),
+        AWAY[ui.term] ? null : h("button", { class: "btn", id: "upload-open", "aria-expanded": String(up.open), onclick: () => { Object.assign(up, { open: !up.open, read: null, problem: "", undo: null }); render("upload-open"); } }, "Upload My Schedule"),
         REQ.draftPicks[ui.term]?.length ? h("button", { class: "btn", onclick: () => {
           if (!confirm("Replace this schedule with the suggested one?")) return;
           useDraft(ui.term); save(); render();
@@ -1118,6 +1152,7 @@
           plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,
         ideas.length ? h("p", { class: "tip" }, h("b", null, "Suggested to Keep You Full Time: "), `${listText(ideas)}. ${full.some((p) => ideas.includes(p.key)) ? "The" : `${ideas.length > 1 ? "They have" : "It has"} open seats and the`} prereqs look met. Press Change Class to swap ${ideas.length > 1 ? "any of them" : "it"}.`) : null,
         unlisted.length ? h("p", { class: "alert" }, h("b", null, "Not on This Calendar: "), `You're already enrolled in ${listText(unlisted)}, and the times here don't work around ${unlisted.length > 1 ? "them" : "it"}. Press Upload My Schedule to add ${unlisted.length > 1 ? "them" : "it"} and see if anything overlaps.`) : null,
+        AWAY[ui.term] && keys.length ? h("p", { class: "alert" }, h("b", null, "You Have This Semester Off. "), `${listText(keys)} ${keys.length > 1 ? "aren't" : "isn't"} part of your plan.`) : null,
         pairs.map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Pick a different time for one of them.`)),
         missingParts(list).map((m) => h("p", { class: "alert" }, `${m.key} also needs a ${m.type}. Click Change Time to pick one.`)),
         untimed.length ? h("p", { class: "tip untimed" }, h("b", null, "No Time Picked Yet: "), `${untimed.join(", ")}. Open ${untimed.length > 1 ? "them" : "it"} in What I Need to add ${untimed.length > 1 ? "times" : "a time"}.`) : null,
@@ -1260,6 +1295,7 @@
           state = freshState(); save(); render();
         } }, "Start Over")]),
       h("div", { class: "wrap page" },
+        shiftedNote(),
         h("div", { class: "terms" }, REQ.planTerms.map((t) => {
           const here = live().filter((s) => state.slots[s.id].term === t.code);
           const hours = here.reduce((n, s) => n + slotHours(s), 0);
@@ -1519,6 +1555,8 @@
       if (wishNew) localStorage.setItem(KEYS.track, JSON.stringify(wishNew)); else localStorage.removeItem(KEYS.track);
       if (keepPlan && (wishNew !== TRACK || specName(audit) !== specName(AUDIT))) {
         const next = replan(audit, marked, wishNew, TRACK, state.slots, state.picks);
+        // When a class is back too, replan() reorders nearly everything. The old semesters go back, and only what breaks moves.
+        if (Object.keys(next.plan).some((id) => !state.slots[id])) for (const id in next.plan) if (state.slots[id]) next.plan[id].term = state.slots[id].term;
         localStorage.setItem(KEYS.state, JSON.stringify({ slots: next.plan, picks: next.picks, away: Object.keys(next.away).sort().join() }));
       }
       // The newest audit is in, so the plan no longer has to ask for it.
@@ -1528,6 +1566,9 @@
         const untouched = before && moved === JSON.stringify(rest.slots);
         localStorage.setItem(KEYS.state, JSON.stringify(untouched ? { ...rest, slots: before } : rest));
       }
+      // How the plan stood before, so the reloaded page moves only what no longer works.
+      const held = keepPlan && read(KEYS.state);
+      if (held) localStorage.setItem(KEYS.state, JSON.stringify({ ...held, shifted: undefined, check: { ...D.standing(PLAN, state.slots, size), end: endTerm() } }));
       for (const k of ["state", "marked", "gpa"]) if (result.backup?.[k]) localStorage.setItem(KEYS[k], JSON.stringify(result.backup[k]));
       if (result.backup) localStorage.setItem(KEYS.pace, JSON.stringify(cleanPace(result.backup.pace)));
     } catch {
@@ -1737,7 +1778,7 @@
   }
   // Another tab changed the plan. Show that here too, so this tab can't save an old copy over it.
   addEventListener("storage", (e) => {
-    if (e.key === KEYS.state && e.newValue) { state = loadState(); up.undo = null; render(); }
+    if (e.key === KEYS.state && e.newValue) { state = withNotes(loadState()); up.undo = null; render(); }
     else if (e.key === KEYS.gpa && e.newValue) { loadGpa(); render(); }
     else if (e.key === null || (e.key !== KEYS.grades && Object.values(KEYS).includes(e.key))) location.reload();
   });
@@ -1751,6 +1792,13 @@
   });
   document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
   document.body.classList.toggle("fresh", NEW);
+  // A newer audit was just added.
+  if (state.check) {
+    const was = state.check;
+    delete state.check;
+    mendPlan(was);
+    save();
+  }
   render();
   footer();
 })();

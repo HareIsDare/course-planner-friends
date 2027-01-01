@@ -360,6 +360,103 @@ window.DEGREE = (() => {
     return slots;
   }
 
+  // ---------- Keeping a plan that no longer works ----------
+  // What each class in a plan still has ahead of it, like a prereq that isn't done by then.
+  // Needs that no class here could ever meet are left out, since moving a class wouldn't help.
+  // placed holds the classes that count as done by then, which is all of them unless some are still waiting.
+  function unmet(PLAN, slots, placed = slots) {
+    const { have, now, prereqs } = PLAN;
+    const reqOf = new Map(PLAN.left.flatMap((r) => r.slots.map((s) => [s.id, r])));
+    const planned = Object.values(slots).filter((v) => v.course);
+    const is = (o, c) => o.course === c || base(o.course) === c;
+    const ready = Object.values(placed).filter((v) => v.course);
+    const can = (c) => have.has(c) || now.has(c) || planned.some((o) => is(o, c));
+    const done = (c, term, same) => have.has(c) || (now.has(c) && (same ? now.get(c) <= term : now.get(c) < term))
+      || ready.some((o) => is(o, c) && (same ? o.term <= term : o.term < term));
+    return (id, term, course) => {
+      const rule = course && (prereqs[course] ?? prereqs[base(course)]);
+      return [...(rule?.before ?? []).map((g) => [g, false]), ...(rule?.with ?? []).map((g) => [g, true]), ...(reqOf.get(id)?.after ?? []).map((c) => [[c], false])]
+        .filter(([g, same]) => g.some(can) && !g.some((c) => done(c, term, same))).map(([g]) => `${course ?? id}:${g.join("|")}`);
+    };
+  }
+  // Hours and classes in each semester, counting what the student is already signed up for.
+  function loads(PLAN, slots, size) {
+    const out = {};
+    const count = (term, hours) => { if (term) { const x = (out[term] ??= [0, 0]); x[0] += hours; x[1] += hours > 1 ? 1 : 0; } };
+    PLAN.courses.filter((c) => c.status !== "done").forEach((c) => count(termCode(c.term), c.hours));
+    for (const [id, v] of Object.entries(slots)) count(v.term, size(id, v));
+    return out;
+  }
+  // How a plan stands now, to compare with after something changes. size(id, slot) gives a slot's hours.
+  function standing(PLAN, slots, size) {
+    const wrong = unmet(PLAN, slots);
+    return {
+      ids: Object.keys(slots),
+      at: Object.fromEntries(Object.entries(slots).map(([id, v]) => [id, v.term])),
+      early: Object.entries(slots).flatMap(([id, v]) => wrong(id, v.term, v.course)),
+      load: loads(PLAN, slots, size),
+    };
+  }
+  // Fixes only what newly stopped working since "was": a class now ahead of something it needs, or a semester
+  // now over its limit. Every other class stays where the student put it.
+  // later holds the first semester a class may go to, and locked holds classes the student is enrolled in.
+  function mend(DATA, PLAN, slots, was, size, { later = {}, locked = new Set() } = {}) {
+    const out = JSON.parse(JSON.stringify(slots));
+    const reqOf = new Map(PLAN.left.flatMap((r) => r.slots.map((s) => [s.id, r])));
+    const ids = Object.keys(out).filter((id) => reqOf.has(id));
+    const rank = (id) => reqOf.get(id).rank;
+    const summers = Number(PLAN.pace.summer) || 0;
+    const terms = termsFrom(PLAN.terms[0].code, 60).filter((t) => !PLAN.away[t] && (!isSummer(t) || summers || ids.some((id) => out[id].term === t)));
+    const limit = (t) => (isSummer(t) ? summers : Number(PLAN.pace.classes) || 0);
+    const enrolled = loads(PLAN, {}, size);
+    // Classes a newer audit brought back, ones the student dropped, and ones left where no semester is.
+    const waiting = ids.filter((id) => !was.ids.includes(id) || !terms.includes(out[id].term) || out[id].term < (later[id] ?? ""));
+    const kept = ids.filter((id) => !waiting.includes(id));
+    const placed = new Set(kept);
+    const needs = (id, term) => unmet(PLAN, out, Object.fromEntries([...placed].map((x) => [x, out[x]])))(id, term, out[id].course);
+    const load = (t) => [...placed].filter((id) => out[id].term === t).reduce((x, id) => { const n = size(id, out[id]); return [x[0] + n, x[1] + (n > 1 ? 1 : 0)]; }, enrolled[t] ?? [0, 0]);
+    const over = (t) => {
+      const [hours, classes] = load(t);
+      const [h, n] = was.load[t] ?? [0, 0];
+      return (hours > 18 && hours > h) || (limit(t) > 0 && classes > limit(t) && classes > n);
+    };
+    const fits = (id, t) => {
+      const [hours, classes] = load(t);
+      const n = size(id, out[id]);
+      // A class may go back where it was, even if the student had filled that semester past the limit.
+      const [h, c] = was.at[id] === t ? was.load[t] ?? [0, 0] : [0, 0];
+      return hours + n <= Math.max(18, h) && (!limit(t) || classes + (n > 1 ? 1 : 0) <= Math.max(limit(t), c));
+    };
+    const offered = (id, t) => { const c = out[id].course; return !c || !DATA.terms[t] || Object.keys(DATA.terms[t].courses).some((k) => k === c || base(k) === c); };
+    const takeOut = (id) => { placed.delete(id); waiting.push(id); };
+    for (const t of terms) {
+      const here = () => [...placed].filter((id) => out[id].term === t && !locked.has(id));
+      for (;;) {
+        const early = here().find((id) => needs(id, t).some((n) => !was.early.includes(n)));
+        if (early) { takeOut(early); continue; }
+        if (!over(t)) break;
+        // Electives and General Education make room first.
+        const last = here().filter((id) => size(id, out[id]) > 0).sort((a, b) => rank(b) - rank(a))[0];
+        if (!last) break;
+        takeOut(last);
+      }
+      for (;;) {
+        const next = [...waiting].sort((a, b) => rank(a) - rank(b)).find((id) => t >= (later[id] ?? "") && (!isSummer(t) || summers) && offered(id, t) && fits(id, t) && !needs(id, t).length);
+        if (!next) break;
+        out[next].term = t;
+        waiting.splice(waiting.indexOf(next), 1);
+        placed.add(next);
+      }
+    }
+    // Anything that can never be ready goes right after the rest.
+    for (const id of waiting.splice(0)) {
+      const end = ids.filter((x) => placed.has(x)).map((x) => out[x].term).sort().pop() ?? terms[0];
+      out[id].term = terms.find((t) => t >= end && fits(id, t)) ?? terms[terms.length - 1];
+      placed.add(id);
+    }
+    return { slots: out, moved: ids.filter((id) => was.ids.includes(id) && was.at[id] !== out[id].term), back: ids.filter((id) => !was.ids.includes(id) && out[id].course) };
+  }
+
   // opts.track is the specialization the student chose. opts.keep is a plan to change as little as possible.
   // opts.pace is how the student wants to go: the most classes each semester (classes), the most in summer (summer),
   // semesters with no classes (off), and the times they like for the coming semester (early, days).
@@ -704,5 +801,5 @@ window.DEGREE = (() => {
       c("PHYSICS 1250", "Mechanics, Work and Energy, Thermal Physics", 5, "Autumn 2026"), c("THEATRE 2100", "Introduction to Theatre", 3, "Autumn 2026", undefined, "ge-arts"),
     ],
   };
-  return { build, moveUp, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
+  return { build, moveUp, standing, mend, loadSubjects, hasSubjects: () => loaded, missedSubjects: () => missed, specOf, specCodes, specText, termCode, termName, termsFrom, isSummer, coming, base, SAMPLE };
 })();

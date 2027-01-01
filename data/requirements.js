@@ -75,7 +75,7 @@ window.REQUIREMENTS = {
     { "id": "calc1", "group": "College of Engineering", "name": "Calculus I", "hours": 5, "rank": 1, "options": ["MATH 1151"], "also": ["MATH 1161", "MATH 1181"],
       "note": "Your math placement decides if you can start here. You may need MATH 1150 first.",
       "slots": [{ "id": "s-calc1", "hours": 5 }] },
-    { "id": "calc2", "group": "College of Engineering", "name": "Calculus II", "hours": 5, "rank": 6, "options": ["MATH 1172"], "also": ["MATH 2162", "MATH 2173", "MATH 2182", "MATH 2153"],
+    { "id": "calc2", "group": "College of Engineering", "name": "Calculus II", "hours": 5, "rank": 6, "options": ["MATH 1172"], "also": ["MATH 1152", "MATH 4181H", "MATH 2162", "MATH 2173", "MATH 2182", "MATH 2153"],
       "slots": [{ "id": "s-calc2", "hours": 5 }] },
     { "id": "physics", "group": "College of Engineering", "name": "Physics I", "hours": 5, "rank": 9, "options": ["PHYSICS 1250"], "also": ["PHYSICS 1260"],
       "slots": [{ "id": "s-physics", "hours": 5 }] },
