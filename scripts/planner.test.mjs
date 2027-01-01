@@ -120,6 +120,20 @@ test("classes that need a choice still to be made come after it, in order", () =
   assert.deepEqual(Object.values(plan).map((v) => [v.course ?? "Choice", v.term]).sort((a, b) => a[1] - b[1]).map((x) => x.join(" ")), ["Choice 1272", "PHYSICS 5500 1278", "PHYSICS 5501 1282"]);
 });
 
+test("a prereq in a subject the planner has no classes for keeps its own name", () => {
+  const page = load({
+    "WELDENG 2001": made("Welding Lab", [], { prereq: "Prereq: MatScEng 2010, Physics 1251; or permission of instructor." }),
+    "PHYSIO 3200": made("Physiology", [], { prereq: "Prereq: Anatomy 2300, 2301 or 2302, and Math 1151." }),
+    "ECE 3561": made("Advanced Digital Design", [], { prereq: "Prereq: 2060 (Autumn 2024 or later)." }),
+    "ISE 5810": made("Systems", [], { prereq: "Prereq: 3200 in Autumn 2024." }),
+  });
+  const { prereqs } = build(page, other({ needs: [need("Physiology", ["PHYSIO 3200"])] }));
+  assert.equal(JSON.stringify(prereqs["WELDENG 2001"].before), JSON.stringify([["MATSCEN 2010"], ["PHYSICS 1251"]]));
+  assert.equal(JSON.stringify(prereqs["PHYSIO 3200"].before), JSON.stringify([["ANATOMY 2300", "ANATOMY 2301", "ANATOMY 2302"], ["MATH 1151"]]));
+  assert.equal(JSON.stringify(prereqs["ECE 3561"].before), JSON.stringify([["ECE 2060"]]));
+  assert.ok(!prereqs["ISE 5810"].before.flat().some((c) => c.startsWith("AUTUMN")));
+});
+
 // CSE students, with everything marked done except the requirements named here.
 const onlyLeft = (page, ids, audit = {}, opts = {}) => page.DEGREE.build(page.REQUIREMENTS, page.CLASSES, { courses: [], ...audit }, page.REQUIREMENTS.requirements.map((r) => r.id).filter((id) => !ids.includes(id)), opts);
 

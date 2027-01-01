@@ -134,7 +134,10 @@ window.DEGREE = (() => {
   const letters = (s) => s.toLowerCase().replace(/&|\band\b/g, "").replace(/[^a-z]/g, "");
   // ---------- Majors other than CSE ----------
   // Reads the order of classes from OSU's prereq wording. It's only a guide, so the page always shows the wording too.
-  const LONG_NAMES = { CHEMISTRY: "CHEM", MATHEMATICS: "MATH", STATISTICS: "STAT" };
+  // Words OSU writes before a year or a number that aren't subjects, like "Autumn 2024" or "Concur 2010".
+  const NOT_SUBJECTS = /^(?:or|and|the|in|of|to|for|both|either|prereqs?|concur|numbered|autumn|spring|summer|exp|course|courses)$/i;
+  // The last two are how OSU misspells them.
+  const LONG_NAMES = { CHEMISTRY: "CHEM", MATHEMATICS: "MATH", STATISTICS: "STAT", GEDED: "GENED", MATSCENG: "MATSCEN" };
   function orderFrom(key, text, subjects, exists) {
     const own = key.split(" ")[0];
     const rule = { before: [], with: [] };
@@ -161,6 +164,8 @@ window.DEGREE = (() => {
             // The first half of a two-part class, like 4901.01 before 4901.02.
             if (`${own} ${m[2]}` === base(key) && /^\.\d+$/.test(m[3] ?? "") && (!word || word === own || !subjects.has(word))) return `${own} ${m[2]}${m[3]}`;
             if (word && subjects.has(word)) { subject = word; return `${subject} ${m[2]}`; }
+            // A subject this planner has no classes for, like Anatomy 2300 for a physiology class.
+            if (word && /^[A-Z]/.test(m[1]) && !NOT_SUBJECTS.test(word)) { subject = word; return `${subject} ${m[2]}`; }
             // A number on its own belongs to the subject just named, or to this class's own subject.
             if (subject) return `${subject} ${m[2]}`;
             return `${before && exists(`${before} ${m[2]}`) && !exists(`${own} ${m[2]}`) ? before : own} ${m[2]}`;
