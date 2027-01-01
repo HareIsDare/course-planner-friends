@@ -614,30 +614,62 @@
     const text = ui.need.trim();
     if (!text) return [];
     const code = readCode(text);
-    if (!code) return /\d{4}/.test(text) || ui.needNow ? [h("p", null, "Type a class like ANTHROP 2200.")] : [];
+    if (!code) return [];
     const a = needFor(code);
     const title = KNOWN.get(code) ?? KNOWN.get([...KNOWN.keys()].find((k) => base(k) === code));
     const key = a.c && (courseAt(code, ui.term) ? code : keysFor(code, ui.term)[0]);
     return [h("div", { class: `verdict ${a.ok ? "yes" : a.unsure ? "unsure" : "no"}` },
       h("b", null, a.title), h("p", null, classLink(code, ui.term), title ? `, ${title.replace(/[.?!]$/, "")}. ` : ". ", a.text),
-      a.req && key ? h("button", { type: "button", class: "btn", "aria-label": `See times for ${code}`, onclick: () => {
-        ui.req = a.req.id; ui.slot = null; ui.filter = "left"; ui.online = false; ui.seatsOnly = false; ui.readyOnly = false; ui.search = key; ui.open.add(`${a.req.id}|${key}`);
-        render();
-        const d = document.getElementById("detail");
-        d.scrollIntoView({ block: "start" });
-        d.querySelector("h2").focus({ preventScroll: true });
-      } }, "See Times") : null)];
+      a.req && key ? h("button", { type: "button", class: "btn", "aria-label": `See times for ${code}`, onclick: () => openReq(a.req, key) }, "See Times") : null)];
+  }
+  // Opens a requirement in the panel. With a class, its times are open too.
+  function openReq(req, key) {
+    Object.assign(ui, { req: req.id, slot: null, filter: "left", online: false, seatsOnly: false, readyOnly: !key && ui.readyOnly, search: key ?? "" });
+    if (key) ui.open.add(`${req.id}|${key}`);
+    render();
+    const d = document.getElementById("detail");
+    d.scrollIntoView({ block: "start" });
+    d.querySelector("h2").focus({ preventScroll: true });
+  }
+
+  // Finds classes and requirements by name or by part of a number, like "linear algebra", "math 25" or "theme".
+  // Every typed word has to start a word in the name. Names that begin with it come first, then classes the plan can use.
+  const ROMAN = { 1: "i", 2: "ii", 3: "iii", 4: "iv" }; // "calc 3" finds Calculus III.
+  const wordsIn = (text) => text.toLowerCase().replace(/([a-z])(?=\d)/g, "$1 ").match(/[a-z0-9]+/g) ?? [];
+  const startsAll = (typed, name) => { const words = wordsIn(name); return typed.every((t) => words.some((w) => w.startsWith(t) || w === ROMAN[t])); };
+  const SHOWN = 8;
+  function search(text) {
+    const typed = wordsIn(text);
+    if (readCode(text) || typed.join("").length < 3) return { reqs: [], classes: [], total: 0 };
+    const reqs = REQ.left.filter((r) => startsAll(typed, cap(r.name)));
+    const found = new Map(); // One row for STAT 3470.01 and 3470.02.
+    for (const [key, title] of KNOWN) if (readCode(key) && !found.has(base(key)) && startsAll(typed, `${key} ${title}`)) found.set(base(key), { code: KNOWN.has(base(key)) ? base(key) : key, title });
+    const order = ({ code, title, a }) => (code.split(" ")[0].toLowerCase() === typed[0] || title.toLowerCase().startsWith(typed[0]) ? 0 : 3) + (a.ok ? 0 : a.unsure ? 1 : 2);
+    const classes = [...found.values()].map((x) => ({ ...x, a: needFor(x.code) })).sort((x, y) => order(x) - order(y) || (x.code < y.code ? -1 : 1));
+    return { reqs, classes: classes.slice(0, Math.max(0, SHOWN - reqs.length)), total: reqs.length + classes.length };
   }
   function needBox() {
-    const out = h("div", { id: "need-answer", role: "status" }, needAnswer());
-    const show = () => out.replaceChildren(...needAnswer());
+    const out = h("div", { id: "need-answer", role: "status" });
+    const list = h("ul", { id: "need-found", class: "need-found" });
+    const box = h("input", { type: "search", id: "need", autocomplete: "off", placeholder: "Class name or number", "aria-describedby": "need-hint", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); }, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); ui.needNow = true; show(); } } });
+    const row = (name, line, cls, onclick) => h("li", null, h("button", { type: "button", class: cls, onclick }, h("span", null, name), h("small", null, line)));
+    const show = () => {
+      const { reqs, classes, total } = search(ui.need);
+      const shown = reqs.length + classes.length;
+      const tried = ui.need.trim() && !readCode(ui.need) && (ui.needNow || wordsIn(ui.need).join("").length > 2);
+      out.replaceChildren(...(shown ? [h("p", null, total > shown ? `${shown} of ${total} matches. Type more to narrow them down.` : plural(total, "match", "es"))]
+        : tried ? [h("p", null, "Nothing matches. Try a class like ANTHROP 2200, or a word from its name.")] : needAnswer()));
+      list.replaceChildren(
+        ...reqs.map((r) => row(cap(r.name), "You Still Need This", "yes", () => openReq(r))),
+        ...classes.map(({ code, title, a }) => row([h("b", null, code), ` ${title}`], a.title, a.ok ? "yes" : a.unsure ? "unsure" : "no", () => { ui.need = code; box.value = code; show(); box.focus(); })));
+    };
+    show();
     return h("form", { class: "card need", onsubmit: (e) => { e.preventDefault(); ui.needNow = true; show(); } },
       h("label", { for: "need" }, "Do I Need This Class?"),
-      h("div", { class: "need-row" },
-        h("input", { type: "search", id: "need", list: "need-list", autocomplete: "off", placeholder: "Try ANTHROP 2200", value: ui.need, oninput: (e) => { ui.need = e.target.value; ui.needNow = false; show(); }, onkeydown: (e) => { if (e.key === "Enter") { ui.needNow = true; show(); } } }),
+      h("div", { class: "need-row" }, box,
         h("button", { class: "btn main", "aria-label": "Check if I need this class" }, "Check")),
-      h("datalist", { id: "need-list" }, [...KNOWN].filter(([k]) => readCode(k)).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, title]) => h("option", { value: k }, title))),
-      out);
+      h("small", { id: "need-hint" }, "Like ANTHROP 2200, linear algebra or theme."),
+      out, list);
   }
 
   // ---------- Transfer credit and tracks ----------
@@ -774,7 +806,8 @@
 
     return h("section", { class: `card detail ${tone(req.group)}`, id: "detail", "aria-label": cap(req.name) },
       h("div", { class: "detail-top" },
-        h("div", null, h("h2", { tabindex: "-1" }, cap(req.name)), req.note ? h("p", null, req.note) : null,
+        h("div", null, h("button", { class: "to-list", onclick: () => { const b = document.querySelector(".list .req[aria-current]") ?? document.querySelector(".list .req"); b?.scrollIntoView({ block: "center" }); b?.focus({ preventScroll: true }); } }, "Back to the List"),
+          h("h2", { tabindex: "-1" }, cap(req.name)), req.note ? h("p", null, req.note) : null,
           coveredBy(req) ? h("p", null, `${coveredBy(req)} in your plan is on this list, so it can cover this too. Ask your advisor to confirm.`)
             : req.overlay && endTerm() < "1302" ? h("p", null, `Your plan ends in ${termName(endTerm())}, so you may not need this. Ask your advisor.`) : null,
           h("button", { class: "mark", onclick: () => mark(req.id, true), "aria-label": `I Already Have This: ${cap(req.name)}` }, "I Already Have This")),
@@ -924,14 +957,15 @@
         shiftedNote(),
         AUDIT.sample ? h("p", { class: "tip" }, h("b", null, "This Is a Made-Up Student. "), "Look around, then ", h("a", { href: "#audit" }, "add your own audit"), ".") : null,
         STALE ? h("p", { class: "alert" }, h("b", null, "Please Add Your Audit Again. "), "This page now reads your major and transfer credit much better, but the plan saved here came from the older version. ", h("a", { href: "#audit" }, "Add your audit PDF"), " to fix it.") : null,
-        transferTip(),
-        tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
-        PACE.by && endTerm() > PACE.by ? h("p", { class: "tip" }, h("b", null, "This Plan Runs Past Your Goal. "), `It ends in ${termName(endTerm())}, and you wanted to finish by ${termName(PACE.by)}. `, h("a", { href: "#plan" }, "Change your pace"), " to see what would get you there.") : null,
-        majorTip(AUDIT, true),
-        AUDIT.checks?.length ? h("p", { class: "tip" }, h("b", null, "Also Still Open on Your Audit: "), `${AUDIT.checks.slice(0, 5).join("; ")}.`) : null,
-        AUDIT.oldGE && !PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
-        short > 0 ? h("p", { class: "tip" }, h("b", null, `You'll Also Need ${hrs(short)} of Anything. `), `The degree takes ${REQ.degreeHours} hours in total.`) : null,
         needBox(),
+        h("div", { class: "tips" },
+          transferTip(),
+          tip ? h("p", { class: "tip" }, h("b", null, "Check This With Your Advisor: "), tip) : null,
+          PACE.by && endTerm() > PACE.by ? h("p", { class: "tip" }, h("b", null, "This Plan Runs Past Your Goal. "), `It ends in ${termName(endTerm())}, and you wanted to finish by ${termName(PACE.by)}. `, h("a", { href: "#plan" }, "Change your pace"), " to see what would get you there.") : null,
+          majorTip(AUDIT, true),
+          AUDIT.checks?.length ? h("p", { class: "tip" }, h("b", null, "Also Still Open on Your Audit: "), `${AUDIT.checks.slice(0, 5).join("; ")}.`) : null,
+          AUDIT.oldGE && !PLAN.byAudit ? h("p", { class: "tip" }, h("b", null, "Your General Education Isn't Listed Here. "), "Your audit uses the rules from before Autumn 2022. Check the audit itself for those classes.") : null,
+          short > 0 ? h("p", { class: "tip" }, h("b", null, `You'll Also Need ${hrs(short)} of Anything. `), `The degree takes ${REQ.degreeHours} hours in total.`) : null),
         h("div", { class: "split" },
           h("section", { class: "list", "aria-label": "Requirements" },
             h("div", { class: "seg" },
