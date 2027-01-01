@@ -424,7 +424,7 @@ window.SCHEDULE_READER = (() => {
     if (!found.length) throw new ScheduleError("No classes were found in that text. Try your class numbers, like 10468, separated by spaces.");
     const empty = [...codes].filter((k) => !found.some((f) => f.key === k));
     const missed = typed ? [...numbers, ...empty, ...new Set(typed.unknown)] : empty;
-    return { found: found.map(({ byTime, ...f }) => f), unread: [], missed };
+    return { found: found.map(({ byTime, ...f }) => f), unread: [], missed, typed: Boolean(typed) };
   }
 
   return { readPicture, readText, ScheduleError };

@@ -108,7 +108,7 @@
     const was = saved?.check;
     if (Array.isArray(was?.ids) && Array.isArray(was.early) && was.load && was.at) next.check = was;
     const note = saved?.shifted;
-    if (note) next.shifted = { back: texts(note.back), moved: texts(note.moved), from: texts([note.from])[0] ?? "", to: texts([note.to])[0] ?? "" };
+    if (note) next.shifted = { back: texts(note.back), dropped: texts(note.dropped), moved: texts(note.moved), from: texts([note.from])[0] ?? "", to: texts([note.to])[0] ?? "" };
     return next;
   }
   let state = withNotes(loadState());
@@ -331,7 +331,9 @@
     const from = was.end ?? endTerm();
     const next = D.mend(DATA, PLAN, state.slots, was, size, more);
     state.slots = next.slots;
-    if (next.moved.length || next.back.length) state.shifted = { back: next.back.map(nameOf), moved: next.moved.map(nameOf), from, to: endTerm() };
+    // Classes the student dropped are named apart from the ones that had to follow them.
+    const dropped = next.moved.filter((id) => more?.later?.[id]);
+    if (next.moved.length || next.back.length) state.shifted = { back: next.back.map(nameOf), dropped: dropped.map(nameOf), moved: next.moved.filter((id) => !dropped.includes(id)).map(nameOf), from, to: endTerm() };
   }
   function shiftedNote() {
     const n = state.shifted;
@@ -339,6 +341,7 @@
     const many = (list) => listText(list.length > 6 ? [...list.slice(0, 5), `${list.length - 5} more`] : list);
     return h("p", { class: "alert", id: "shifted" }, h("b", null, "Your Plan Changed. "),
       n.back.length ? `${many(n.back)} ${n.back.length > 1 ? "are" : "is"} needed again. ` : "",
+      n.dropped?.length ? `${many(n.dropped)} ${n.dropped.length > 1 ? "aren't" : "isn't"} in your schedule, so ${n.dropped.length > 1 ? "they" : "it"} moved to a later semester. ` : "",
       n.moved.length ? `${many(n.moved)} moved to a different semester, so prereqs and semester limits still work. Everything else is where you left it. ` : "",
       n.to && n.from && n.to !== n.from ? `Your plan now ends in ${termName(n.to)} instead of ${termName(n.from)}. ` : "",
       h("button", { class: "linkbtn", onclick: () => { delete state.shifted; save(); render(); } }, "OK"));
@@ -985,7 +988,9 @@
       const got = await get(DATA.terms[ui.term].courses);
       const old = up.read?.term === ui.term && got.add ? up.read : null;
       const fresh = got.found.filter((f) => !old?.found.some((x) => x.key === f.key && x.options.some((o) => f.options.includes(o))));
-      up.read = { term: ui.term, found: [...(old?.found ?? []), ...fresh.map((f) => ({ ...f, id: null }))], unread: old?.unread ?? got.unread, missed: got.missed ?? [], keep: old?.keep ?? {} };
+      up.read = { term: ui.term, found: [...(old?.found ?? []), ...fresh.map((f) => ({ ...f, id: null }))], unread: old?.unread ?? got.unread, missed: got.missed ?? [], keep: old?.keep ?? {},
+        // Only class numbers typed in, with no picture or pasted schedule before them.
+        numbersOnly: Boolean(got.typed) && (old?.numbersOnly ?? true) };
       up.text = "";
       say("Your schedule was read. Check it below.");
     } catch (e) { up.problem = e instanceof window.SCHEDULE_READER.ScheduleError ? e.message : "That couldn't be read. Try another picture."; }
@@ -1033,10 +1038,13 @@
       rows.push({ key, c, parts, extra, lost, ids: [...ids], status: same ? "same" : before.length ? "moved" : "new", was: now.filter((p) => p.key === key && p.s && !ids.has(p.s.id)).map((p) => p.s) });
     }
     rows.sort((a, b) => (a.status === "same") - (b.status === "same") || a.key.localeCompare(b.key));
+    // Typed class numbers are usually there to add a class, so the rest stay, apart from another version of a course
+    // that was typed. A picture or a pasted schedule is the whole schedule, so what isn't in it starts unticked.
+    const replaced = (key) => rows.some((r) => sameClass(r.key, key));
     const others = [...new Set(now.map((p) => p.key))].filter((k) => !rows.some((r) => r.key === k)).map((key) => {
       const parts = now.filter((p) => p.key === key);
       const online = parts.every((p) => p.s && !timed(p.s));
-      return { key, parts, online, keep: up.read.keep[key] ?? (online || up.read.unread.length > 0 || up.read.missed.length > 0) };
+      return { key, parts, online, keep: up.read.keep[key] ?? (up.read.numbersOnly ? !replaced(key) : online || up.read.unread.length > 0 || up.read.missed.length > 0) };
     });
     const picks = [...rows.flatMap((r) => r.ids.map((id) => `${r.key}|${id}`)), ...others.filter((o) => o.keep).flatMap((o) => o.parts.map((p) => `${p.key}|${p.s?.id ?? p.id}`))];
     const keys = [...new Set(picks.map((p) => p.split("|")[0]))];
@@ -1045,6 +1053,7 @@
   function applySchedule() {
     const next = newSchedule();
     const before = JSON.stringify(state);
+    const stood = D.standing(PLAN, state.slots, size);
     state.picks[ui.term] = next.picks;
     // A class that's leaving this semester gives up its spot only if a new one needs it.
     const gone = next.others.filter((o) => !o.keep).flatMap((o) => SLOTS.filter((s) => state.slots[s.id].term === ui.term && state.slots[s.id].course && base(state.slots[s.id].course) === base(o.key)));
@@ -1055,6 +1064,13 @@
       if (req) assign(key, req.id, ui.term);
     }
     for (const [s, v] of held) if (!state.slots[s.id].course && !SLOTS.some((o) => state.slots[o.id].course && base(state.slots[o.id].course) === base(v.course))) state.slots[s.id] = v;
+    // A class that's still needed but no longer in the schedule can't stay in this semester, since later ones count on it.
+    const left = held.filter(([s, v]) => state.slots[s.id] === v).map(([s]) => s.id);
+    if (left.length) {
+      const after = D.termsFrom(ui.term, 2)[1];
+      const enrolled = SLOTS.filter((s) => state.slots[s.id].term === ui.term && next.keys.some((k) => sameClass(k, state.slots[s.id].course))).map((s) => s.id);
+      mendPlan(stood, { later: Object.fromEntries(left.map((id) => [id, after])), locked: new Set(enrolled) });
+    }
     save();
     Object.assign(up, { open: false, read: null, problem: "", text: "", undo: before });
     say("Your schedule is updated");
@@ -1094,7 +1110,7 @@
     const taking = COURSES.filter((c) => c.status !== "done" && D.termCode(c.term) === ui.term && !next.keys.some((k) => sameClass(k, c.code))).reduce((n, c) => n + c.hours, 0);
     const load = next.hours + taking;
     const label = { same: ["No Change", ""], moved: ["Changed", "warn"], new: ["New Class", "good"] };
-    // Online classes the picture can't confirm, and what the total would be without them.
+    // Classes being kept that weren't in what was added, and what the total would be without them.
     const maybe = next.others.filter((o) => o.keep);
     const sure = load - maybe.reduce((n, o) => n + (courseAt(o.key, ui.term)?.max ?? 0), 0);
     return h("section", { class: "card upload", id: "schedule-review", tabindex: "-1", "aria-label": "Check your schedule" },
@@ -1115,7 +1131,8 @@
       next.others.length ? h("div", { class: "changes", role: "group", "aria-labelledby": "others-name" }, h("b", { id: "others-name" }, "In Your Planner but Not in What You Added"),
         next.others.map((o) => h("label", { class: "check" },
           h("input", { type: "checkbox", id: `keep-${o.key}`, checked: o.keep, onchange: (e) => { up.read.keep[o.key] = e.target.checked; render(e.target.id); } }),
-          h("span", null, h("b", null, `Keep ${o.key}`), o.online ? ". It has no set time, so it wouldn't show in a picture. Uncheck it if you aren't enrolled." : ". Uncheck it if you dropped it.")))) : null,
+          h("span", null, h("b", null, `Keep ${o.key}`), up.read.numbersOnly ? ". Uncheck it if you aren't taking it." : o.online ? ". It has no set time, so it wouldn't show in a picture. Uncheck it if you aren't enrolled." : ". Uncheck it if you dropped it."))),
+        next.others.some((o) => !o.keep && !next.rows.some((r) => sameClass(r.key, o.key)) && SLOTS.some((s) => state.slots[s.id].term === ui.term && sameClass(state.slots[s.id].course, o.key))) ? h("small", { class: "soft" }, "If you still need a class you don't keep, it moves to a later semester, and so do the classes that come after it.") : null) : null,
       clashes(list).map(([a, b]) => h("p", { class: "alert" }, `${a.key} and ${b.key} overlap. Check that both are right.`)),
       h("p", { class: load < 12 || load > 18 ? "alert" : "soft" }, h("b", null, `New Total: ${hrs(load)}. `), load < 12 ? "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing." : load > 18 ? "That's over the usual 18, so check with your advisor." : sure < 12 && maybe.length ? `That's full time, but it's only ${hrs(sure)} without ${listText(maybe.map((o) => o.key))}. Make sure you're enrolled in ${maybe.length > 1 ? "them" : "it"}.` : "That's full time."),
       up.problem ? h("p", { class: "alert", role: "alert" }, up.problem) : null,
@@ -1151,6 +1168,7 @@
         h("button", { class: "btn", onclick: () => window.print() }, "Print")]),
       h("div", { class: "wrap page" },
         up.undo ? h("div", { class: "tip", id: "schedule-done", tabindex: "-1" }, h("b", null, "Your Schedule Is Updated. "), "Not what you wanted? ", h("button", { class: "linkbtn", onclick: () => { state = JSON.parse(up.undo); up.undo = null; save(); say("Your old schedule is back"); render(); } }, "Undo")) : null,
+        shiftedNote(),
         up.read?.term === ui.term ? scheduleReview() : up.open ? uploadCard() : null,
         !load && !untimed.length && !REQ.draftPicks[ui.term]?.length && (D.isSummer(ui.term) || AWAY[ui.term]) ? emptyNote() : load < 12 ? h("p", { class: "alert" }, h("b", null, `${load ? `This Is Only ${hrs(load)}. ` : "Nothing Is Scheduled Yet. "}`), "Full time at Ohio State is 12 to 18 hours, and going under can affect financial aid and housing. ",
           plannedHours + taking > load && plannedHours + taking >= 12 ? "Press Use Suggested Schedule to fill it." : "Add more from What I Need, or ask your advisor.") : null,

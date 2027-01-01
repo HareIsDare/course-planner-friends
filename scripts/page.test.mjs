@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
+const REPO = process.env.SITE ?? join(dirname(fileURLToPath(import.meta.url)), ".."); // SITE points the tests at another copy.
 const code = await Promise.all(["data/requirements.js", "audit.js", "degree.js", "schedule.js", "app.js"].map((f) => readFile(join(REPO, f), "utf8")));
 const REQ = JSON.parse(code[0].slice(code[0].indexOf("{")).trim().replace(/;$/, ""));
 
@@ -262,4 +262,122 @@ test("a link that ends in a built-in name opens What I Need", () => {
     const tab = open({ audit: { audit: audit([]), grades: null } }, { hash });
     assert.match(tab.text(), /Hours to Go/, hash);
   }
+});
+
+test("unticking a required class on an uploaded schedule moves it and what comes after it, with a way back", async () => {
+  const student = { audit: { audit: audit([took("MATH 1151", 5), took("CSE 1223", 3), took("ENGR 1181", 2), took("CSE 2221", 4)]), grades: null } };
+  const upload = async (keep) => {
+    const tab = open(student);
+    const first = shown(tab);
+    assert.equal(first["s-2231"], "1272");
+    tab.go("schedule");
+    const ids = tab.find((e) => /^Copy class number /.test(e.attrs["aria-label"] ?? "")).map((e) => e.attrs["aria-label"].split(" ").at(-1));
+    const mine = ids.filter((id) => id !== idOf("CSE 2231"));
+    assert.ok(mine.length && mine.length < ids.length, "CSE 2231 is on the schedule, and left out of what's typed");
+    await tab.click(tab.byId("upload-open"));
+    await tab.input(tab.byId("numbers"), mine.join(" "));
+    await tab.submit(tab.find((e) => e.tagName === "FORM" && e.attrs.class === "numbers")[0]);
+    await tab.change(tab.byId("keep-CSE 2231"), keep);
+    if (!keep) assert.match(tab.text(), /it moves to a later semester/, "said before anything is saved");
+    await tab.click(tab.button("Update My Schedule"));
+    return { tab, first };
+  };
+  const kept = await upload(true);
+  assert.ok(!kept.tab.byId("shifted"));
+  assert.deepEqual(shown(kept.tab), kept.first, "keeping it changes nothing");
+
+  const { tab, first } = await upload(false);
+  assert.match(tab.byId("shifted").textContent, /CSE 2231 isn't in your schedule, so it moved to a later semester/);
+  const now = shown(tab);
+  assert.ok(now["s-2231"] > "1272", "it isn't counted this semester");
+  for (const slot of ["s-2421", "s-2331", "s-project"]) assert.ok(now[slot] > now["s-2231"], `${slot} ${now[slot]} comes after CSE 2231 ${now["s-2231"]}`);
+  assert.equal(now["s-2321"], first["s-2321"], "a class that doesn't depend on it stays");
+  tab.go("schedule");
+  await tab.click(tab.button("Undo"));
+  assert.deepEqual(shown(tab), first, "Undo puts the plan back");
+  assert.ok(!tab.byId("shifted"));
+});
+
+test("typed class numbers add to a schedule, while a picture or a paste replaces it", async () => {
+  const student = { audit: { audit: audit([took("MATH 1151", 5), took("MATH 1172", 5), took("CSE 1223", 3), took("ENGR 1181", 2), took("CSE 2221", 4)]), grades: null } };
+  const second = { ...classes()["CSE 2231"], sections: [{ ...classes()["CSE 2231"].sections[0], id: "20001" }] };
+  const courses = { ...classes(), "CSE 2231.02": second };
+  const start = (saved = {}) => {
+    const tab = open({ ...student, ...saved }, { courses });
+    const first = shown(tab);
+    tab.go("schedule");
+    const ids = tab.find((e) => /^Copy class number /.test(e.attrs["aria-label"] ?? "")).map((e) => e.attrs["aria-label"].split(" ").at(-1));
+    const on = Object.keys(courses).filter((k) => ids.includes(courses[k].sections[0].id));
+    return { tab, first, on };
+  };
+  const boxes = (tab) => Object.fromEntries(tab.find((e) => e.attrs.id?.startsWith("keep-")).map((e) => [e.attrs.id.slice(5), e.checked]));
+  const form = (tab) => tab.find((e) => e.tagName === "FORM" && e.attrs.class === "numbers")[0];
+  const type = async (tab, text) => {
+    if (!tab.byId("numbers")) await tab.click(tab.byId("upload-open"));
+    await tab.input(tab.byId("numbers"), text);
+    await tab.submit(form(tab));
+  };
+  const picture = async (tab, key) => {
+    tab.page.SCHEDULE_READER.readPicture = async () => ({ found: [{ key, score: 1, options: [courses[key].sections[0].id] }], unread: [] });
+    tab.globals.paste({ clipboardData: { files: [{ type: "image/png" }] }, preventDefault() {} });
+    for (let i = 0; i < 20; i++) await new Promise((next) => setImmediate(next));
+  };
+
+  // One typed number: everything already there stays ticked, counted and in its semester.
+  const added = start({ pace: { classes: 4 } });
+  assert.ok(added.on.length > 2 && !added.on.includes("CSE 2421"));
+  await type(added.tab, idOf("CSE 2421"));
+  assert.deepEqual(Object.values(boxes(added.tab)), added.on.map(() => true));
+  const hours = [...added.on, "CSE 2421"].reduce((n, k) => n + courses[k].max, 0);
+  assert.match(added.tab.text(), new RegExp(`New Total: ${hours} Hours\\.`));
+  assert.match(added.tab.text(), /without .*Make sure you're enrolled in them\./);
+  assert.match(added.tab.text(), /Uncheck it if you aren't taking it\./);
+  assert.ok(!/moves to a later semester/.test(added.tab.text()));
+  await added.tab.click(added.tab.button("Update My Schedule"));
+  assert.ok(!added.tab.byId("shifted"));
+  for (const [slot, term] of Object.entries(shown(added.tab))) if (slot !== "s-2421") assert.equal(term, added.first[slot], slot);
+
+  // Over 18 hours is said too.
+  const full = start();
+  await type(full.tab, idOf("CSE 2421"));
+  assert.match(full.tab.text(), /That's over the usual 18, so check with your advisor\./);
+
+  // A typed number that clashes with a class that stays says so.
+  const clash = start();
+  const same = Object.keys(courses).find((k) => !clash.on.includes(k) && clash.on.some((o) => JSON.stringify(courses[o].sections[0].meetings) === JSON.stringify(courses[k].sections[0].meetings)));
+  assert.ok(same, "there is a class at the same time as one on the schedule");
+  await type(clash.tab, courses[same].sections[0].id);
+  assert.match(clash.tab.text(), /overlap\. Check that both are right\./);
+
+  // A box the student unticked stays unticked when another number is added.
+  const picked = start();
+  await type(picked.tab, idOf("CSE 2421"));
+  await picked.tab.change(picked.tab.byId("keep-CSE 2231"), false);
+  await type(picked.tab, idOf("CSE 2431"));
+  assert.equal(boxes(picked.tab)["CSE 2231"], false);
+  assert.equal(boxes(picked.tab)["CSE 2321"], true);
+
+  // Another version of a course that's there takes its place.
+  const version = start();
+  assert.ok(version.on.includes("CSE 2231"));
+  await type(version.tab, "20001");
+  assert.equal(boxes(version.tab)["CSE 2231"], false);
+  assert.ok(!/moves to a later semester/.test(version.tab.text()), "nothing has to move for that");
+
+  // A picture is the whole schedule, also after a number is added to it.
+  const pic = start();
+  await picture(pic.tab, "CSE 2321");
+  const unticked = boxes(pic.tab);
+  assert.ok(Object.keys(unticked).length > 2 && Object.values(unticked).every((v) => !v));
+  assert.match(pic.tab.text(), /Uncheck it if you dropped it\./);
+  await type(pic.tab, idOf("CSE 2421"));
+  assert.ok(Object.values(boxes(pic.tab)).every((v) => !v), "the picture's default stays");
+  await pic.tab.change(pic.tab.byId("keep-CSE 2231"), true);
+  await type(pic.tab, idOf("CSE 2431"));
+  assert.equal(boxes(pic.tab)["CSE 2231"], true, "a ticked box stays ticked");
+
+  // So is a schedule pasted from BuckeyeLink.
+  const pasted = start();
+  await type(pasted.tab, `CSE 2321 Class Nbr ${idOf("CSE 2321")} MoWeFr 9:10AM - 10:05AM 01/11/2027 - 04/26/2027`);
+  assert.ok(Object.keys(boxes(pasted.tab)).length > 2 && Object.values(boxes(pasted.tab)).every((v) => !v));
 });
