@@ -43,7 +43,8 @@
   const AUDIT = SAVED?.audit ?? (OWN ? window.MY_AUDIT : { courses: [] });
   // Other majors use extra class lists, which load before anything is worked out.
   // So do schedules with a class from one of those lists.
-  const ELSEWHERE = Object.entries(readPicks(read(KEYS.state)?.picks) ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]));
+  const needsLists = () => Object.entries(readPicks(read(KEYS.state)?.picks) ?? {}).some(([t, list]) => DATA.terms[t] && list.some((p) => !DATA.terms[t].courses[p.split("|")[0]]));
+  const ELSEWHERE = needsLists();
   if ((AUDIT.needs || ELSEWHERE) && !D.hasSubjects()) { D.loadSubjects().then(start); return; }
   const NEW = !SAVED && !OWN;
   const GRADES = SAVED ? SAVED.grades ?? null : OWN ? window.MY_GRADES ?? null : null;
@@ -113,6 +114,7 @@
   }
   let state = withNotes(loadState());
   let unsaved = false; // The page says so while the browser won't save.
+  let fetching = false; // Extra class lists are on their way, for a change made in another tab.
   function save() {
     up.undo = null; // Undo would also take back anything changed after the upload.
     try { localStorage.setItem(KEYS.state, JSON.stringify(state)); unsaved = false; } catch { unsaved = true; }
@@ -289,7 +291,7 @@
   }
 
   // A class fills one requirement only, so giving it to one slot clears it from any other.
-  function assign(key, reqId, term) {
+  function assign(key, reqId, term, spot) {
     const reqSlots = SLOTS.filter((s) => s.req.id === reqId);
     const code = base(key);
     const already = reqSlots.find((s) => state.slots[s.id].course && base(state.slots[s.id].course) === code);
@@ -297,20 +299,29 @@
       const v = state.slots[s.id];
       if (s !== already && v.course && base(v.course) === code) v.course = null;
     }
-    const slot = already ?? reqSlots.find((s) => !state.slots[s.id].course) ?? reqSlots.find((s) => state.slots[s.id].term === term) ?? reqSlots[0];
+    const slot = already ?? reqSlots.find((s) => s.id === spot) ?? reqSlots.find((s) => !state.slots[s.id].course) ?? reqSlots.find((s) => state.slots[s.id].term === term) ?? reqSlots[0];
     state.slots[slot.id] = { course: key, term };
     return slot;
   }
   // The student's own choice. The class it replaced gives up its time too.
   function choose(key, reqId, term) {
     const had = SLOTS.filter((x) => x.req.id === reqId).map((x) => state.slots[x.id].course).filter(Boolean);
-    assign(key, reqId, term);
+    const to = assign(key, reqId, term, ui.slot);
+    // The spot picked with Change stays picked only while the requirement is full, so a second pick replaces the first one and not another class.
+    if (to.id === ui.slot && live().some((s) => s.req.id === reqId && !state.slots[s.id].course)) ui.slot = null;
     const out = had.filter((c) => !SLOTS.some((x) => sameClass(state.slots[x.id].course, c)));
     for (const t in state.picks) state.picks[t] = state.picks[t].filter((p) => !out.some((c) => sameClass(p.split("|")[0], c)));
   }
   function reqForCourse(key) {
     const held = SLOTS.find((s) => state.slots[s.id].course && base(state.slots[s.id].course) === base(key));
     return held?.req ?? null;
+  }
+  // A class fills one requirement only. Asks before a pick would take it away from another one.
+  function okToMove(key, reqId) {
+    const held = reqForCourse(key);
+    // A civic literacy spot stays covered by the same class wherever it goes, so nothing is lost there.
+    if (!held || held.id === reqId || (held.overlay && held.options.includes(base(key)))) return true;
+    return confirm(`${key} already counts for ${cap(held.name)}. Move it here? ${cap(held.name)} will need another class.`);
   }
   function slotHours(s) {
     const v = state.slots[s.id];
@@ -359,6 +370,7 @@
     });
   }
   function addSection(key, s, term, reqId) {
+    if (!okToMove(key, reqId)) return;
     const c = courseAt(key, term);
     const kept = (state.picks[term] ?? []).filter((p) => {
       const [k, id] = p.split("|");
@@ -569,7 +581,7 @@
     if (theme) return { ok: false, title: "It Doesn't Fit Your Theme", text: "It's a theme class, but it doesn't go with the theme classes you already have. Open Choice Theme below to see ones that do." };
     if (!c && !REQ.requirements.some((r) => r.options.includes(base(code)))) return { ok: false, unsure: true, title: "Not Sure", text: "It isn't in this planner's class list. Check the number, or ask your advisor." };
     const loose = REQ.left.filter((r) => r.kind === "open" && !r.closed && !r.minHours && hasRoom(r));
-    if (loose.length) return { ok: false, unsure: true, c, req: loose[0], title: "Not Sure", text: `Your audit doesn't name it, but it might count for ${loose.slice(0, 3).map((r) => cap(r.name)).join(" or ")}. Ask your advisor.` };
+    if (loose.length) return { ok: false, unsure: true, c: /H$/.test(code) ? null : c, req: loose[0], title: "Not Sure", text: `Your audit doesn't name it, but it might count for ${loose.slice(0, 3).map((r) => cap(r.name)).join(" or ")}. Ask your advisor.` };
     return { ok: false, unsure: true, title: "Probably Not", text: `No requirement in this planner uses it. It may only add extra hours, so ask your advisor first.${AUDIT.oldGE && !PLAN.byAudit ? " Your General Education rules aren't checked here." : ""}` };
   }
 
@@ -598,7 +610,7 @@
     return [h("div", { class: `verdict ${a.ok ? "yes" : a.unsure ? "unsure" : "no"}` },
       h("b", null, a.title), h("p", null, classLink(code, ui.term), title ? `, ${title.replace(/[.?!]$/, "")}. ` : ". ", a.text),
       a.req && key ? h("button", { class: "btn", "aria-label": `See times for ${code}`, onclick: () => {
-        ui.req = a.req.id; ui.filter = "left"; ui.online = false; ui.seatsOnly = false; ui.readyOnly = false; ui.search = key; ui.open.add(`${a.req.id}|${key}`);
+        ui.req = a.req.id; ui.slot = null; ui.filter = "left"; ui.online = false; ui.seatsOnly = false; ui.readyOnly = false; ui.search = key; ui.open.add(`${a.req.id}|${key}`);
         render();
         const d = document.getElementById("detail");
         d.scrollIntoView({ block: "start" });
@@ -717,7 +729,9 @@
             req.kind === "theme" && c ? c.themes.map((t) => chip(t.replace("GEN Theme: ", ""), "tint")) : null)),
         h("div", { class: "btns" },
           !slot ? h("button", { class: "btn", "aria-label": `Put ${key} in my plan`, onclick: () => {
-            const target = SLOTS.find((s) => s.req.id === req.id && !state.slots[s.id].course) ?? SLOTS.find((s) => s.req.id === req.id);
+            if (!okToMove(key, req.id)) return;
+            const spots = SLOTS.filter((s) => s.req.id === req.id);
+            const target = spots.find((s) => s.id === ui.slot) ?? spots.find((s) => !state.slots[s.id].course) ?? spots[0];
             choose(key, req.id, state.slots[target.id].term); save(); say(`${key} is in your plan`); render();
           } }, "Put in Plan") : null,
           c ? h("button", { class: `btn${open ? "" : " dark"}`, "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "See"} times for ${key}`, onclick: () => { open ? ui.open.delete(id) : ui.open.add(id); render(); } }, open ? "Hide Times" : "See Times") : null)),
@@ -803,7 +817,7 @@
 
   function reqButton(r, line, todo) {
       return h("button", { class: `req${todo ? " todo" : ""}`, "aria-current": r.id === ui.req ? "true" : null, onclick: () => {
-        ui.req = r.id; ui.search = ""; render();
+        ui.req = r.id; ui.slot = null; ui.search = ""; render();
         const d = document.getElementById("detail");
         if (matchMedia("(max-width: 900px)").matches) d.scrollIntoView({ block: "start" });
         d.querySelector("h2").focus({ preventScroll: true });
@@ -1179,7 +1193,7 @@
         missingParts(list).map((m) => h("p", { class: "alert" }, `${m.key} also needs a ${m.type}. Click Change Time to pick one.`)),
         untimed.length ? h("p", { class: "tip untimed" }, h("b", null, "No Time Picked Yet: "), `${untimed.join(", ")}. Open ${untimed.length > 1 ? "them" : "it"} in What I Need to add ${untimed.length > 1 ? "times" : "a time"}.`) : null,
         full.map((p) => h("p", { class: "alert" }, `${p.key} class ${p.s.id} is full. Pick another time, or join its waitlist.`)),
-        list.filter((p) => p.gone).map((p) => h("p", { class: "alert" }, `${p.key} class ${p.id} isn't on OSU's list anymore. Remove it and pick another time.`)),
+        list.filter((p) => p.gone && !fetching && !D.missedSubjects()).map((p) => h("p", { class: "alert" }, `${p.key} class ${p.id} isn't on OSU's list anymore. Remove it and pick another time.`)),
         calendar(list, bad),
         h("h2", { class: "sub" }, "Your Classes"),
         keys.length ? h("div", { class: "picks" }, keys.map((k) => {
@@ -1195,10 +1209,10 @@
                     h("p", null, teachers(p.s, k)),
                     /Lab|Recit/.test(p.s.type) ? null : pastGrades(k, p.s),
                     seatMeter(p.s), copyNumber(p.s.id))
-                : h("p", null, `Class ${p.id} is no longer listed.`)),
+                : h("p", null, fetching || D.missedSubjects() ? `Class ${p.id} is waiting for its class list.` : `Class ${p.id} is no longer listed.`)),
               req ? h("p", { class: "counts" }, "Counts for ", h("b", null, cap(req.name)), ideas.includes(k) ? ". Suggested." : "") : h("p", { class: "note" }, h("b", null, `${needFor(k).title}. `), needFor(k).text),
               h("div", { class: "btns" },
-                req && ideas.includes(k) ? h("button", { class: "btn", "aria-label": `Pick a different class instead of ${k}`, onclick: () => { ui.req = req.id; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, "Change Class") : null,
+                req && ideas.includes(k) ? h("button", { class: "btn", "aria-label": `Pick a different class instead of ${k}`, onclick: () => { ui.req = req.id; ui.slot = SLOTS.find((s) => s.req === req && sameClass(state.slots[s.id].course, k))?.id; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, "Change Class") : null,
                 req ? h("button", { class: "btn", "aria-label": `Change time for ${k}`, onclick: () => { ui.req = req.id; ui.open.add(`${req.id}|${k}`); ui.filter = "left"; ui.online = false; ui.search = k; ui.toDetail = true; location.hash = "left"; } }, "Change Time") : null,
                 h("button", { class: "btn", "aria-label": `Remove ${k}`, onclick: () => dropCourse(k, ui.term) }, "Remove"))));
         })) : h("p", { class: "empty" }, "Nothing here yet. Go to What I Need, open a class, and add a time.")),
@@ -1358,7 +1372,7 @@
         h("div", { class: "slot-act" },
           h("select", { id: `t-${s.id}`, "aria-label": `Semester for ${v.course ?? s.req.name}`, onchange: (e) => { v.term = e.target.value; save(); render(`t-${s.id}`); } },
             REQ.planTerms.filter((t) => !AWAY[t.code] || t.code === term).map((t) => h("option", { value: t.code, selected: t.code === term }, t.name))),
-          h("button", { class: "linkbtn", "aria-label": `${v.course ? "Change class" : "Pick a Class"} for ${cap(s.req.name)}`, onclick: () => { ui.req = s.req.id; if (termCodes.includes(term)) ui.term = term; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, v.course ? "Change" : "Pick a Class"))));
+          h("button", { class: "linkbtn", "aria-label": `${v.course ? "Change class" : "Pick a Class"} for ${cap(s.req.name)}`, onclick: () => { ui.req = s.req.id; ui.slot = s.id; if (termCodes.includes(term)) ui.term = term; ui.filter = "left"; ui.online = false; ui.search = ""; ui.toDetail = true; location.hash = "left"; } }, v.course ? "Change" : "Pick a Class"))));
   }
 
   // ---------- My classes ----------
@@ -1783,6 +1797,7 @@
   function render(focusId) {
     redrawn = true;
     const t = tab();
+    if (t !== "left") ui.slot = null;
     const refocus = focusId ? null : focusSpot(t === shown);
     shown = t;
     document.body.dataset.screen = NEW && t === "audit" ? "start" : t; // The Feedback box names the screen.
@@ -1805,7 +1820,12 @@
   }
   // Another tab changed the plan. Show that here too, so this tab can't save an old copy over it.
   addEventListener("storage", (e) => {
-    if (e.key === KEYS.state && e.newValue) { state = withNotes(loadState()); up.undo = null; render(); }
+    if (e.key === KEYS.state && e.newValue) {
+      // The newest plan is taken at once, so this tab can't save an old one over it, even if the class lists never arrive.
+      state = withNotes(loadState()); up.undo = null;
+      if (needsLists() && !D.hasSubjects()) { fetching = true; D.loadSubjects().catch(console.error).then(() => { fetching = false; render(); }); }
+      render();
+    }
     else if (e.key === KEYS.gpa && e.newValue) { loadGpa(); render(); }
     else if (e.key === null || (e.key !== KEYS.grades && Object.values(KEYS).includes(e.key))) location.reload();
   });
