@@ -1746,7 +1746,7 @@
             step(1, "Save Your Audit", "Open your degree audit on OSU's website and save the report as a PDF."),
             step(2, "Add It Here", "The planner reads your classes and works out what's left. CSE majors can also keep, change or drop their specialization."),
             step(3, "Come Back Anytime", "Your plan is saved in this browser, so you won't need the PDF again until your classes change.")),
-          h("p", { class: "note" }, h("b", null, "Built Mainly for CSE, Math, Physics and Engineering. "),
+          h("p", { class: "note" }, h("b", null, `Built Mainly for ${listText((window.REQUIREMENTS.majors ?? []).map((m) => cap(m.short ?? m.name)))}. `),
             "It's made for Ohio State students in Columbus in those majors, so other majors may not work here yet. The planner is open source, so anyone can add the rules for their own major. ",
             h("a", { href: "https://github.com/HareIsDare/course-planner-friends#add-your-major", target: "_blank", rel: "noopener noreferrer" }, "How to Add a Major", h("span", { class: "sr" }, ", opens a new tab"), "\u00a0↗")),
           NEW ? null : h("section", { class: "card keep" },

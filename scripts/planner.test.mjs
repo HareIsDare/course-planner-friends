@@ -176,3 +176,46 @@ test("a class split across two pages is still read", async () => {
   assert.equal(audit.courses.map((c) => `${c.code} ${c.hours} ${c.grade}`).join(), "MATH 1151 5 B+,ANTHROP 3350 3 A");
   assert.equal(audit.needs.length, 1);
 });
+
+// The majors this planner started with. The tests use their own list, so they still pass in a copy with more majors.
+const FOUR = [{ name: "computer science", short: "CSE", match: "comput" }, { name: "math", match: "\\bmath" }, { name: "physics", match: "physics" }, { name: "engineering", match: "engineering|welding|aviation" }];
+const readMajor = (name, majors, page = load()) => {
+  if (majors) page.REQUIREMENTS.majors = majors;
+  const bytes = new TextEncoder().encode(pdf([[TOP, `${name} - ABC-BS - BS`, `# ${name}`, "MATH 1151 Calculus I (5 hours) remaining", ["MATH 1150 Precalculus (5 hours)", "Autumn '25", "B"]]]));
+  return page.AUDIT_READER.read({ name: "audit.pdf", size: bytes.length, arrayBuffer: async () => bytes.buffer });
+};
+
+test("the majors in data/requirements.js decide which audits are accepted", async () => {
+  for (const name of ["Computer and Information Science", "Mathematics", "Physics", "Engineering Physics", "Mechanical Engineering", "Welding Engineering", "Aviation"]) {
+    assert.equal((await readMajor(name)).audit.program, name);
+    assert.equal((await readMajor(name, FOUR)).audit.program, name);
+  }
+  const message = 'This planner covers computer science, math, physics and engineering majors. This audit is for Dance, so it can\'t be used here yet. The planner is open source, so anyone can add a major. See "Add Your Major" at github.com/HareIsDare/course-planner-friends.';
+  await assert.rejects(readMajor("Dance", FOUR), { message });
+  const more = [...FOUR, { name: "dance", match: "\\bdance" }];
+  assert.equal((await readMajor("Dance", more)).audit.program, "Dance");
+  await assert.rejects(readMajor("Aftermath Studies", more), { message: /covers computer science, math, physics, engineering and dance majors\. This audit is for Aftermath Studies,/ });
+  // A major with no "match" goes by its name, and never lets every audit in.
+  for (const match of [undefined, ""]) await assert.rejects(readMajor("History", [...FOUR, { name: "dance", match }]), { message: /for History/ });
+});
+
+test("a saved backup opens whatever its major is", async () => {
+  const bytes = new TextEncoder().encode(JSON.stringify({ kind: "degree-planner-backup", audit: other({ program: "Dance", reader: 2 }) }));
+  const { audit } = await load().AUDIT_READER.read({ name: "my-degree-plan.json", size: bytes.length, arrayBuffer: async () => bytes.buffer });
+  assert.equal(audit.program, "Dance");
+});
+
+test("the lists in data/requirements.js are filled in right", () => {
+  const { majors, majorSubjects, published } = load().REQUIREMENTS;
+  for (const m of majors) {
+    assert.ok(m.name && m.match, `"majors" needs a name and a match: ${JSON.stringify(m)}`);
+    assert.doesNotThrow(() => new RegExp(m.match, "i"), `the match for ${m.name}`);
+  }
+  for (const s of majorSubjects) assert.match(s, /^[A-Z]{2,10}$/, "a subject code is all capital letters, like BUSFIN");
+  assert.equal(new Set(majorSubjects).size, majorSubjects.length, "each subject is listed once");
+  for (const p of published) for (const l of p.lists) {
+    for (const words of [p.major, l.name, l.in ?? ""]) assert.doesNotThrow(() => new RegExp(words, "i"), `${p.major} ${l.name}`);
+    for (const c of l.options) assert.match(c, /^[A-Z]{2,10} \d{4}(\.\d{1,2})?[A-Z]{0,2}$/, `a class in ${p.major}, ${l.name}`);
+    for (const [subject, from, to] of l.ranges ?? []) assert.ok(/^[A-Z]{2,10}$/.test(subject) && from <= to, `a range in ${p.major}, ${l.name}`);
+  }
+});

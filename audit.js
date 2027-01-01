@@ -196,7 +196,10 @@ window.AUDIT_READER = (() => {
 
   // ---------- Majors other than CSE ----------
   // Their rules aren't in this planner, so it goes by what the audit itself says is left.
-  const MAJORS = /comput|\bmath|physics|engineering|welding|aviation/i;
+  // The majors it covers are listed in data/requirements.js. An empty match would let every audit in, so the name steps in for it.
+  const majors = () => window.REQUIREMENTS?.majors ?? [];
+  const covered = (program) => majors().some((m) => new RegExp(m.match || m.name, "i").test(program));
+  const inWords = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
   const GE_OTHER = [...FILLS.slice(0, 8), [/^Math(ematical)? and Quantitative|^Mathematical/i, "ge-math"], [/^Natural Science/i, "ge-science"], [/^GE Reflection/i, "ge-reflect"]];
   // Goes up when audits saved by an older version of this page should be added again.
   const READER = 2;
@@ -378,8 +381,8 @@ window.AUDIT_READER = (() => {
     if (/NO LONGER ACTIVE/i.test(text) && /DEGREEPLANNER\.OSU\.EDU/i.test(text)) throw new AuditError("That PDF is from OSU's old audit system, which is no longer used. Open Buckeye Degree Planner at degreeplanner.osu.edu, run your audit there, and save that one as a PDF.");
     const cse = /BSCSE|CSENG-\s?BS/.test(text);
     const program = cse ? "BS Computer Science and Engineering" : programOf(rows);
-    if (!cse && !MAJORS.test(program)) {
-      throw new AuditError(program ? `This planner covers computer science, math, physics and engineering majors. This audit is for ${program}, so it can't be used here yet. The planner is open source, so anyone can add a major. See "Add Your Major" at github.com/HareIsDare/course-planner-friends.` : "The major on this audit couldn't be read. Try saving it again from OSU's degree audit page.");
+    if (!cse && !(program && covered(program))) {
+      throw new AuditError(program ? `This planner covers ${inWords(majors().map((m) => m.name))} majors. This audit is for ${program}, so it can't be used here yet. The planner is open source, so anyone can add a major. See "Add Your Major" at github.com/HareIsDare/course-planner-friends.` : "The major on this audit couldn't be read. Try saving it again from OSU's degree audit page.");
     }
     const fillers = cse ? FILLS : GE_OTHER;
     // The General Education rules from Autumn 2022 on have a Launch Seminar, Themes and a Reflection, whatever the heading says.

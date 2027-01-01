@@ -42,7 +42,7 @@ class El {
 }
 const walk = (el) => [el, ...el.children.filter((c) => c instanceof El).flatMap(walk)];
 
-function open(saved = {}, { hash = "", courses = classes(), read } = {}) {
+function open(saved = {}, { hash = "", courses = classes(), read, majors } = {}) {
   const store = new Map(Object.entries(saved).map(([k, v]) => [`degree-planner-${k}`, typeof v === "string" ? v : JSON.stringify(v)]));
   const tab = { hash, errors: [] };
   const load = () => {
@@ -63,6 +63,8 @@ function open(saved = {}, { hash = "", courses = classes(), read } = {}) {
     page.CLASSES = { fetched: "2026-12-28T00:00:00Z", terms: { 1272: { name: "Spring 2027", courses: structuredClone(courses) } } };
     for (const c of code.slice(0, 4)) vm.runInContext(c, page);
     if (read) page.AUDIT_READER.read = async () => read();
+    if (majors) page.REQUIREMENTS.majors = majors;
+    page.DEGREE.hasSubjects = () => true;
     page.DEGREE.loadSubjects = async () => {}; // There are no extra class lists here.
     vm.runInContext(code[4], page);
     Object.assign(tab, { page, roots, location, globals });
@@ -380,4 +382,10 @@ test("typed class numbers add to a schedule, while a picture or a paste replaces
   const pasted = start();
   await type(pasted.tab, `CSE 2321 Class Nbr ${idOf("CSE 2321")} MoWeFr 9:10AM - 10:05AM 01/11/2027 - 04/26/2027`);
   assert.ok(Object.keys(boxes(pasted.tab)).length > 2 && Object.values(boxes(pasted.tab)).every((v) => !v));
+});
+
+test("the note about majors comes from the list of majors", () => {
+  const four = [{ name: "computer science", short: "CSE", match: "comput" }, { name: "math", match: "math" }, { name: "physics", match: "physics" }, { name: "engineering", match: "engineering" }];
+  assert.match(open({}, { majors: four, hash: "#audit" }).text(), /Built Mainly for CSE, Math, Physics and Engineering\. It's made for/);
+  assert.match(open({}, { majors: [...four, { name: "business", match: "business" }], hash: "#audit" }).text(), /Built Mainly for CSE, Math, Physics, Engineering and Business\./);
 });

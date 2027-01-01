@@ -10,6 +10,12 @@ window.REQUIREMENTS = {
   ],
   "degreeHours": 126,
   "fetchSubjects": ["CSE"],
+  "majors": [
+    { "name": "computer science", "short": "CSE", "match": "comput" },
+    { "name": "math", "match": "\\bmath" },
+    { "name": "physics", "match": "physics" },
+    { "name": "engineering", "match": "engineering|welding|aviation" }
+  ],
   "majorSubjects": ["CSE", "MATH", "STAT", "PHYSICS", "ASTRON", "CHEM", "BIOCHEM", "BIOLOGY", "EARTHSC", "PHYSIO", "ENGR", "AEROENG", "AVIATN", "BIOMEDE", "CBE", "CIVILEN", "ECE", "ENVENG", "FABENG", "ISE", "MATSCEN", "MECHENG", "NUCLREN", "WELDENG"],
   "themes": [
     "GEN Theme: Lived Environments",
